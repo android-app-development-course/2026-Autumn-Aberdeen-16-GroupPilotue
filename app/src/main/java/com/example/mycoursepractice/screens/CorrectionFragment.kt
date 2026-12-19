@@ -1,147 +1,73 @@
 package com.example.mycoursepractice.screens
 
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
-import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
-import androidx.core.content.getSystemService
+import android.widget.*
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
-import com.example.mycoursepractice.data.Demo
-import com.example.mycoursepractice.ui.Motion
-import com.example.mycoursepractice.ui.bindBackBar
-import com.example.mycoursepractice.ui.colorOf
-import com.example.mycoursepractice.ui.dp
-import com.example.mycoursepractice.ui.sans
-import com.example.mycoursepractice.ui.show
-import com.example.mycoursepractice.ui.sp
-import com.example.mycoursepractice.ui.tnum
-import com.example.mycoursepractice.ui.track
-import com.example.mycoursepractice.ui.widget.SegmentBar
+import com.example.mycoursepractice.data.*
+import com.example.mycoursepractice.ui.*
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** 修正申请 — the only way to argue with a recorded number. */
-class CorrectionFragment : Fragment() {
-
+class CorrectionFragment : LedgerPage("修正与异议") {
     companion object {
-        fun newInstance(itemId: String = "w09") = CorrectionFragment().apply {
-            arguments = Bundle().apply { putString("itemId", itemId) }
+        fun newInstance(item: String) = CorrectionFragment().apply {
+            arguments = Bundle().apply { putString("item", item) }
         }
     }
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View = inflater.inflate(R.layout.fragment_correction, container, false)
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        val item = Demo.item(requireArguments().getString("itemId") ?: "w09")
-        bindBackBar(view, "修正申请")
-
-        view.findViewById<TextView>(R.id.kicker).text =
-            "工作项 " + String.format("%02d", item.no)
-        view.findViewById<TextView>(R.id.titleText).text = item.title
-        view.findViewById<TextView>(R.id.metaText).text = buildString {
-            append(Demo.nameOf(item.ownerId))
-            append(" 提交 · ")
-            append(item.points)
-            append(" 分 · ")
-            append(Demo.shareSummary(item))
+    override fun render() {
+        val p = Workspace.current
+        val task = Workspace.item(requireArguments().getString("item")!!)
+        heading(task.title, "基础分 ${task.points} · 已验收 ${task.accepted}% · ${p.nameOf(task.ownerId)}")
+        val ctx = requireContext()
+        val type = Spinner(ctx).apply {
+            adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_dropdown_item, listOf("修正申请", "异议（冻结计分）", "线下贡献"))
         }
-
-        view.findViewById<SegmentBar>(R.id.targetBar).configure(
-            listOf("分摊", "完成度", "要求对照")
-        ) { }
-
-        val detail = view.findViewById<EditText>(R.id.detailField)
-        val cta = view.findViewById<TextView>(R.id.cta)
-        val stamp = view.findViewById<TextView>(R.id.trailingStamp)
-        val note = view.findViewById<TextView>(R.id.footerNote)
-        var submitted = false
-
-        val owner = Demo.nameOf(item.ownerId)
-        val other = item.shares.keys.firstOrNull { it != item.ownerId }
-            ?.let { Demo.nameOf(it) }
-        detail.setText(
-            if (other != null) "分摊应改为 $owner 100%：$other 没有参与这一项的产出，依据是提交记录里只有一次编辑。"
-            else "分摊无误，完成度应为 100%：提交后又补了第 9–12 页，附件已更新。"
-        )
-        detail.setSelection(detail.text.length)
-
-        val steps = view.findViewById<LinearLayout>(R.id.steps)
-        val step1 = stepRow("01", "提交修正申请", "待提交", R.color.muted)
-        val step2 = stepRow("02", "发起人与被影响成员确认", "未开始", R.color.muted)
-        val step3 = stepRow("03", "生效后回写结算单", "未开始", R.color.muted)
-        steps.addView(step1.first)
-        steps.addView(step2.first)
-        steps.addView(step3.first)
-
-        cta.setOnClickListener {
-            if (submitted) return@setOnClickListener
-            if (detail.text.trim().length < 6) {
-                Toast.makeText(requireContext(), "请写清楚哪一格不对", Toast.LENGTH_SHORT).show()
-                detail.requestFocus()
-                requireContext().getSystemService<InputMethodManager>()
-                    ?.showSoftInput(detail, InputMethodManager.SHOW_IMPLICIT)
-                return@setOnClickListener
+        body.addView(type)
+        body.addView(ctx.label("申请原因与依据"))
+        val reason = body.input("请说明需要调整的内容")
+        body.addView(ctx.label("验收比例（%）与标准"))
+        val accepted = body.input("0–100", task.accepted.toString(), true)
+        val standard = body.input("验收标准", task.standard)
+        body.addView(ctx.label("实际分摊 · 合计 100%"))
+        val shares = p.people.filter { it.role != "former" || task.shareOf(it.id) > 0 }.associate { member ->
+            body.addView(ctx.label(member.name, 12f, R.color.muted))
+            member.id to body.input("分摊百分比", decimal(kotlin.math.round(task.shareOf(member.id) * 10000) / 100))
+        }
+        val files = Spinner(ctx)
+        var materials = emptyList<JSONObject>()
+        body.addView(files)
+        remote(call = { list("/projects/${p.id}/materials") }) { rows ->
+            materials = rows
+            files.adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_dropdown_item,
+                listOf("附加已有材料（可选）") + rows.map { it.str("name") + " v" + it.optInt("version") })
+        }
+        body.button("发起申请", true) { button ->
+            val endpoint = listOf("corrections", "disputes", "contribution-claims")[type.selectedItemPosition]
+            val actual = JSONObject()
+            var changed = false
+            for ((user, field) in shares) {
+                val value = field.text.toString().toDoubleOrNull()
+                if (value == null || value !in 0.0..100.0) return@button notice("分摊比例无效")
+                if (value > 0) actual.put(user, value)
+                if (kotlin.math.abs(task.shareOf(user) * 100 - value) > 0.000001) changed = true
             }
-            requireContext().getSystemService<InputMethodManager>()
-                ?.hideSoftInputFromWindow(detail.windowToken, 0)
-
-            submitted = true
-            stamp.text = "未决"
-            stamp.show(true)
-            stamp.setTextColor(colorOf(R.color.ochre))
-            stamp.setBackgroundResource(R.drawable.bg_stamp_ochre)
-            Motion.stamp(stamp)
-
-            cta.text = "已提交 · 等待确认"
-            cta.isEnabled = false
-            cta.alpha = 0.55f
-            detail.isEnabled = false
-            note.text = "修正已提交 · 未决期间不改动结算单"
-            step1.second.text = "已提交"
-            step1.second.setTextColor(colorOf(R.color.accent))
-            step2.second.text = "未决"
-            step2.second.setTextColor(colorOf(R.color.ochre))
+            val changes = obj()
+            if (changed) changes.put("shares", actual)
+            if (endpoint != "contribution-claims") {
+                val n = accepted.text.toString().toIntOrNull() ?: return@button notice("请填写整数百分比")
+                if (n != task.accepted) changes.put("accepted", n)
+                if (standard.text.toString() != task.standard) changes.put("criteria", standard.text.toString())
+            }
+            if (changes.length() == 0) return@button notice("请填写需要修改的值，线下贡献需调整分摊")
+            val payload = obj("itemId" to task.id, "reason" to reason.text.toString(), "changes" to changes)
+            materials.getOrNull(files.selectedItemPosition - 1)?.let { payload.put("fileId", it.str("id")) }
+            remote(button, true, call = { post("/projects/${p.id}/$endpoint", payload) }) {
+                notice("已提交，请到收件箱参与确认")
+                popBack()
+            }
         }
-    }
-
-    /** A single numbered line of the correction trail; returns the row and its state label. */
-    private fun stepRow(
-        index: String,
-        title: String,
-        state: String,
-        stateColor: Int
-    ): Pair<LinearLayout, TextView> {
-        val row = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(0, dp(7f), 0, dp(7f))
-        }
-        row.addView(TextView(requireContext()).apply {
-            text = index
-            sans(); tnum(); sp(11f)
-            setTextColor(colorOf(R.color.muted))
-            layoutParams = LinearLayout.LayoutParams(dp(30f), LinearLayout.LayoutParams.WRAP_CONTENT)
-        })
-        row.addView(TextView(requireContext()).apply {
-            text = title
-            sans(); sp(13f)
-            setTextColor(colorOf(R.color.ink))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        val stateView = TextView(requireContext()).apply {
-            text = state
-            sans(); track(0.1f); sp(10f)
-            setTextColor(colorOf(stateColor))
-        }
-        row.addView(stateView)
-        return row to stateView
     }
 }

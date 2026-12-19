@@ -1,12 +1,12 @@
 {
   "source": "app/src/main/java/com/example/mycoursepractice",
-  "screenCount": 21,
+  "screenCount": 24,
   "missing": [],
   "diagrams": [
     {
       "file": "00-app-navigation.svg",
       "width": 2040,
-      "height": 2017,
+      "height": 2147,
       "pages": [
         "LoginFragment",
         "LibraryFragment",
@@ -16,6 +16,7 @@
         "TaskOverviewFragment",
         "BoardFragment",
         "ProjectSettingsFragment",
+        "AuditFragment",
         "InboxFragment",
         "PlanFragment",
         "ReportFragment",
@@ -25,12 +26,14 @@
         "GroupOverviewFragment",
         "ItemDetailFragment",
         "ItemEditFragment",
+        "ProgressFragment",
         "SubmitFragment",
+        "SubmissionHistoryFragment",
         "ConfirmFragment",
         "EvidenceFragment",
         "CorrectionFragment"
       ],
-      "nodes": 32
+      "nodes": 35
     },
     {
       "file": "01-profile-and-task-overview.svg",
@@ -45,32 +48,36 @@
     {
       "file": "02-group-overview-and-permissions.svg",
       "width": 2040,
-      "height": 1809,
+      "height": 1913,
       "pages": [
         "BoardFragment",
         "GroupOverviewFragment",
-        "ProjectSettingsFragment"
+        "ProjectSettingsFragment",
+        "PlanFragment",
+        "AuditFragment"
       ],
-      "nodes": 32
+      "nodes": 34
     },
     {
       "file": "03-task-material-and-analysis.svg",
       "width": 2040,
-      "height": 1835,
+      "height": 1705,
       "pages": [
         "ItemDetailFragment",
+        "ProgressFragment",
         "ItemEditFragment",
-        "EvidenceFragment",
         "CorrectionFragment",
         "SubmitFragment",
-        "MaterialsFragment",
+        "SubmissionHistoryFragment",
+        "EvidenceFragment",
         "RequirementFragment",
+        "MaterialsFragment",
         "ConfirmFragment",
         "ReportFragment",
         "ScoreDetailFragment",
         "PlanFragment"
       ],
-      "nodes": 33
+      "nodes": 30
     }
   ]
 }

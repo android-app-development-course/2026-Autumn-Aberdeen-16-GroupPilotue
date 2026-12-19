@@ -52,7 +52,7 @@
                         android:layout_height="24dp"
                         android:background="@drawable/bg_avatar_round"
                         android:gravity="center"
-                        android:text="何"
+                        android:text=""
                         android:textColor="@color/accent"
                         android:textSize="12sp" />
                 </FrameLayout>
@@ -63,7 +63,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:text="何嘉俊" />
+                    android:text="" />
 
                 <ImageView
                     android:layout_width="12dp"
@@ -96,7 +96,7 @@
                 style="@style/Micro"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="3 门课程" />
+                android:text="" />
         </LinearLayout>
 
         <TextView
@@ -115,7 +115,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="4 个项目 · 2 个等你处理" />
+            android:text="" />
 
         <!-- Invitation -->
         <LinearLayout
@@ -141,7 +141,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:fontFamily="sans-serif-medium"
-                android:text="迭代 3 · 可用性测试"
+                android:text=""
                 android:textColor="@color/ink"
                 android:textSize="17sp" />
 
@@ -151,7 +151,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="周楚涵 邀请你 · SOFT3001 · 5 人" />
+                android:text="" />
 
             <TextView
                 android:id="@+id/inviteAction"

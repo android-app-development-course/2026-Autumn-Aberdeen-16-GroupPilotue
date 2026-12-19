@@ -30,3 +30,11 @@ local.properties
 # ── 系统杂项 ────────────────────────────────────────────
 .DS_Store
 Thumbs.db
+
+# GroupPilot 后端本地数据、依赖与配置
+/server/node_modules/
+/server/data/
+/server/.env*
+/server/*.log
+/server/coverage/
+/server/.test-*/

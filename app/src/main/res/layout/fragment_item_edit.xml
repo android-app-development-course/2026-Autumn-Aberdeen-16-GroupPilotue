@@ -109,7 +109,7 @@
                 android:layout_height="wrap_content"
                 android:hint="5"
                 android:inputType="number"
-                android:maxLength="3"
+                android:maxLength="7"
                 android:singleLine="true" />
 
             <TextView
@@ -190,7 +190,7 @@
                 style="@style/Field"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="11-21 23:59"
+                android:hint="yyyy-MM-dd HH:mm"
                 android:inputType="text"
                 android:singleLine="true" />
 
@@ -206,7 +206,7 @@
                 style="@style/Field"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="一句话写清怎么算完成"
+                android:hint="补充交付说明"
                 android:inputType="textMultiLine"
                 android:minHeight="72dp" />
 

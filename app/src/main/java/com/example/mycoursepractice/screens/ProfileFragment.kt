@@ -15,7 +15,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
 import com.example.mycoursepractice.data.Profile
-import com.example.mycoursepractice.data.Session
+import com.example.mycoursepractice.data.*
+import com.example.mycoursepractice.ui.*
+import android.util.Base64
+import android.widget.LinearLayout
 import com.example.mycoursepractice.ui.Avatar
 import com.example.mycoursepractice.ui.Motion
 import com.example.mycoursepractice.ui.PasswordSheet
@@ -27,7 +30,6 @@ import java.io.File
 /**
  * 个人信息：头像图片、实名、账号名、电话、邮箱、修改密码、退出登录。
  *
- * 头像从系统相册选，落盘到应用私有目录（不联网）；没选就用姓名首字。
  * 与别处一样是一张单：字段左对齐、1dp 线分组、页脚一个主操作。
  */
 class ProfileFragment : Fragment() {
@@ -45,7 +47,6 @@ class ProfileFragment : Fragment() {
     private var avatarPath: String? = null
     private var editing = false
     private var saving = false
-    private var request: com.example.mycoursepractice.data.UiRequest? = null
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null && editing && view != null) savePicked(uri)
@@ -72,10 +73,28 @@ class ProfileFragment : Fragment() {
         cta = view.findViewById(R.id.cta)
 
         avatarPath = Profile.avatarPath
-        accountField.setText(Profile.accountName.ifBlank { Session.username(requireContext()) })
+        accountField.setText(Profile.accountName)
         realField.setText(Profile.realName)
         phoneField.setText(Profile.phone)
         emailField.setText(Profile.email)
+        accountField.isEnabled = false
+        val box = emailField.parent as LinearLayout
+        val opt = requireContext().column()
+        box.addView(opt, box.indexOfChild(emailField) + 1)
+        opt.button("技能与空闲时间") { button ->
+            form("协作资料", listOf("擅长内容" to Profile.user.skills, "空闲时间" to Profile.user.availability)) {
+                val body = obj("skills" to it[0], "availability" to it[1])
+                remote(button, true, call = { patch("/me", body) }) { notice("协作资料已同步") }
+            }
+        }
+        opt.button("提醒频率 · ${Profile.user.reminderHours} 小时") { button ->
+            form("周期提醒", listOf("间隔小时数，0 关闭，最多 168" to Profile.user.reminderHours.toString())) { values ->
+                val hours = values.first().toIntOrNull() ?: return@form notice("请填整数")
+                remote(button, true, call = { patch("/me/reminders", obj("reminderHours" to hours)) }) {
+                    (button as TextView).text = "提醒频率 · $hours 小时"
+                }
+            }
+        }
         paint()
 
         view.findViewById<View>(R.id.avatarBox).setOnClickListener { if (editing) pickPhoto() }
@@ -100,8 +119,12 @@ class ProfileFragment : Fragment() {
             }
         }
         view.findViewById<View>(R.id.logoutLink).setOnClickListener {
-            Session.logout(requireContext())
-            activity?.recreate()
+            val host = requireActivity()
+            it.isEnabled = false
+            UiRepository.logout { revoked ->
+                if (!revoked) Toast.makeText(host, "本机已退出，未能撤销远端会话", Toast.LENGTH_LONG).show()
+                if (!host.isDestroyed) host.recreate()
+            }
         }
 
         Motion.rise(view, delay = 0L)
@@ -162,23 +185,26 @@ class ProfileFragment : Fragment() {
         warn.showIf(false)
         if (saving) return
         saving = true
-        cta.isEnabled = false
-        request = com.example.mycoursepractice.data.UiServices.repository.saveProfile(ctx,
-            com.example.mycoursepractice.data.ProfileDraft(account, real, phone, email, avatarPath)) { result ->
-            if (view == null) return@saveProfile
+        val draft = avatarPath
+        remote(cta, true, failure = { saving = false; fail(it, null) }, call = {
+            val body = obj("displayName" to real.ifBlank { account }, "phone" to phone, "email" to email)
+            if (draft != null) {
+                val bytes = File(draft).readBytes()
+                body.put("avatar", "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP))
+            }
+            patch("/me", body)
+        }) {
             saving = false
-            cta.isEnabled = true
-            result.onSuccess {
-                setEditing(false)
-                paint()
-                Toast.makeText(ctx, "资料已保存", Toast.LENGTH_SHORT).show()
-            }.onFailure { fail(it.message ?: "保存失败，请重试", null) }
+            avatarPath = Profile.avatarPath
+            setEditing(false)
+            paint()
+            notice("资料已同步")
         }
     }
 
     private fun setEditing(value: Boolean) {
         editing = value
-        listOf(realField, accountField, phoneField, emailField).forEach {
+        listOf(realField, phoneField, emailField).forEach {
             it.isFocusable = value
             it.isFocusableInTouchMode = value
             it.isCursorVisible = value
@@ -190,7 +216,6 @@ class ProfileFragment : Fragment() {
     }
 
     override fun onDestroyView() {
-        request?.cancel()
         saving = false
         super.onDestroyView()
     }

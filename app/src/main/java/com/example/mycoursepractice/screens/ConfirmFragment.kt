@@ -9,7 +9,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
-import com.example.mycoursepractice.data.Demo
+import com.example.mycoursepractice.data.*
+import com.example.mycoursepractice.ui.*
 import com.example.mycoursepractice.data.Stage
 import com.example.mycoursepractice.ui.Motion
 import com.example.mycoursepractice.ui.bindBackBar
@@ -25,7 +26,7 @@ import com.example.mycoursepractice.ui.widget.SegmentBar
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToInt
+import kotlin.math.round
 
 class ConfirmFragment : Fragment() {
 
@@ -41,9 +42,8 @@ class ConfirmFragment : Fragment() {
     private lateinit var rootView: View
     private var chosen = 100
     private var shown = 0.0
-    private var committed = false
 
-    private val item get() = Demo.item(requireArguments().getString(ARG_ID)!!)
+    private val item get() = Workspace.item(requireArguments().getString(ARG_ID)!!)
 
     private val segment: SegmentBar get() = rootView.findViewById(R.id.segment)
     private val scoreText: TextView get() = rootView.findViewById(R.id.scoreText)
@@ -67,17 +67,17 @@ class ConfirmFragment : Fragment() {
             "工作项 " + String.format("%02d", item.no)
         rootView.findViewById<TextView>(R.id.titleText).text = item.title
 
-        val evidenceNote = item.evidence?.let { " · 附件 ${it.title}" } ?: ""
+        val evidenceNote = if (item.fileId != null) " · 已附文件" else ""
         rootView.findViewById<TextView>(R.id.metaText).text = buildString {
-            append(Demo.nameOf(item.ownerId))
+            append(Workspace.nameOf(item.submitterId))
             append(" 提交 · ")
             append(item.points)
             append(" 分 · ")
-            append(Demo.shareSummary(item))
+            append(Workspace.shareSummary(item))
             append(evidenceNote)
         }
 
-        chosen = if (item.accepted in STEPS) item.accepted else 100
+        chosen = 100
 
         segment.configure(
             main = listOf("0%", "50%", "100%"),
@@ -90,7 +90,15 @@ class ConfirmFragment : Fragment() {
 
         updateScore(animate = false)
 
-        cta.setOnClickListener { commit() }
+        val submission = item.submissionId ?: return
+        cta.setOnClickListener {
+            val reason = rootView.findViewById<EditText>(R.id.reasonField).text.toString().trim()
+            val body = obj("accepted" to chosen, "reason" to reason)
+            remote(cta, true, call = { post("/submissions/$submission/confirm", body) }) {
+                notice("验收已记录，结算已更新")
+                popBack()
+            }
+        }
         Motion.rise(scoreText, 60L, 8f, 260L)
     }
 
@@ -110,24 +118,24 @@ class ConfirmFragment : Fragment() {
 
         val shares = item.shares.entries
             .sortedByDescending { it.value }
-            .joinToString("  ") { "${Demo.nameOf(it.key)} ${(it.value * 100).roundToInt()}%" }
+            .joinToString("  ") { "${Workspace.nameOf(it.key)} ${decimal(round(it.value * 10000) / 100)}%" }
         rootView.findViewById<TextView>(R.id.shareText).text = "按分摊计入 · $shares"
 
         cta.text = "确认 · $chosen%"
         bindImpact(item)
     }
 
-    /** The three numbers this one tap moves — the reason the screen exists. */
     private fun bindImpact(item: com.example.mycoursepractice.data.WorkItem) {
         val rows = rootView.findViewById<LinearLayout>(R.id.impactRows)
-        val owner = Demo.nameOf(item.ownerId)
-        val ownerScore = item.points * chosen / 100.0 * item.shareOf(item.ownerId)
-        val totalNow = Demo.total()
-        val pendingNow = Demo.pendingForViewer().size
-
-        val lines = listOf(
-            Triple(owner + " 的积分", n1(item.confirmedPoints), n1(ownerScore)),
-            Triple("小组总分", n1(totalNow), n1(totalNow - item.confirmedPoints + item.points * chosen / 100.0)),
+        val totalNow = Workspace.total()
+        val pendingNow = Workspace.pendingForViewer().size
+        val lines = item.shares.map { (id, share) ->
+            val now = Workspace.scoreOf(id)
+            val award = item.points.toDouble() * chosen * round(share * 10000) / 1_000_000
+            val next = round((now - item.scoreOf(id) + award) * 1_000_000) / 1_000_000
+            Triple("${Workspace.nameOf(id)} 的积分", decimal(now), decimal(next))
+        } + listOf(
+            Triple("小组总分", decimal(totalNow), decimal(round((totalNow - item.confirmedPoints + item.points * chosen / 100.0) * 100) / 100)),
             Triple("待确认", "$pendingNow 项", "${(pendingNow - 1).coerceAtLeast(0)} 项")
         )
 
@@ -155,20 +163,5 @@ class ConfirmFragment : Fragment() {
             sans(); tnum(); sp(13f)
             setTextColor(colorOf(R.color.ink))
         })
-    }
-
-    private fun commit() {
-        if (committed) return
-        committed = true
-
-        val item = item
-        item.accepted = chosen
-        item.stage = Stage.DONE
-        item.confirmerId = Demo.VIEWER
-        item.confirmedAt = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date())
-        Demo.bump()
-
-        Motion.stamp(cta)
-        cta.postDelayed({ if (isAdded) popBack() }, 160)
     }
 }

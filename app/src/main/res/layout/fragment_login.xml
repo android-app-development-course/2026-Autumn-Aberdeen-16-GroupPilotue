@@ -27,7 +27,7 @@
                 style="@style/Micro"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="GROUPPILOT · CS4001" />
+                android:text="GROUPPILOT" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -52,6 +52,18 @@
                 android:layout_height="1dp"
                 android:layout_marginTop="26dp"
                 android:background="@color/line" />
+
+            <EditText
+                android:id="@+id/serverAddress"
+                style="@style/Field"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:hint="小组服务器地址 https://…"
+                android:inputType="textUri"
+                android:maxLines="1"
+                android:saveEnabled="false"
+                android:visibility="gone" />
 
             <TextView
                 style="@style/Micro"
@@ -87,8 +99,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:autofillHints="password"
-                android:hint="至少 6 位"
+                android:hint="至少 8 位"
                 android:imeOptions="actionDone"
+                android:saveEnabled="false"
                 android:inputType="textPassword"
                 android:maxLines="1"
                 android:textColor="@color/ink"
@@ -109,7 +122,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="22dp"
                 android:lineSpacingMultiplier="1.4"
-                android:text="演示环境：不校验真实密码，填任意用户名和 6 位以上密码即可进入。"
+                android:text="首次使用请填写新账号和 8 到 128 位密码，再点「注册账号」。"
                 android:textColor="@color/ink_40" />
 
         </LinearLayout>
@@ -151,7 +164,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:gravity="center"
-            android:text="注册还没开放 · 账号只保存在这台设备上"
+            android:minHeight="40dp"
+            android:text="正在检查服务…"
             android:textColor="@color/ink_40" />
     </LinearLayout>
 </LinearLayout>

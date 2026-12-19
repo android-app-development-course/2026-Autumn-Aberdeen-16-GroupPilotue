@@ -138,11 +138,11 @@ fun LinearLayout.criteriaSection(title: String, project: Project, rows: List<Tas
 
 fun LinearLayout.taskInsights(project: Project, item: WorkItem) {
     val rows = TaskInsights.criteria(item)
-    addView(context.label(if (item.analysis?.demo == true) "演示解析结果 · 尚需成员验收" else "任务细则 · 演示数据", 12f, R.color.muted))
+    addView(context.label("任务细则 · 成员填报", 12f, R.color.muted))
     metric("整个大项目", TaskInsights.weightedProgress(project.items.map { TaskEntry(project, it) }))
     metric("整个小任务", TaskInsights.progress(item), item.expectedPercent.toDouble())
-    metric("我的负责部分", TaskInsights.progress(item, Demo.VIEWER), if (item.shareOf(Demo.VIEWER) > 0) item.expectedPercent.toDouble() else null)
+    metric("我的负责部分", TaskInsights.progress(item, Workspace.viewer), if (item.shareOf(Workspace.viewer) > 0) item.expectedPercent.toDouble() else null)
     addView(context.label("深色：细则实现比例；细灰线：期望比例。已验收 ${item.accepted}%，验收后才计入贡献。", 11f, R.color.muted))
-    criteriaSection("我的任务细则", project, rows.filter { it.ownerId == Demo.VIEWER })
+    criteriaSection("我的任务细则", project, rows.filter { it.ownerId == Workspace.viewer })
     criteriaSection("整个任务细则", project, rows, false)
 }

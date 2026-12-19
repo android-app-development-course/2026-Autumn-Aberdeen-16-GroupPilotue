@@ -236,7 +236,7 @@
                 style="@style/Headline"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="还没有任何确认"
+                android:text="已确认积分合计为零"
                 android:textSize="18sp" />
 
             <TextView
@@ -244,7 +244,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="完成确认后，这里会按同一套公式结算，不需要手填" />
+                android:text="总分为零时不计算占比。待验收或有争议的工作项暂不计分。" />
 
             <TextView
                 android:id="@+id/zeroAction"
@@ -269,14 +269,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="个人积分 = Σ (基础分 × 完成度 × 分摊)" />
+            android:text="个人积分 = Σ (基础分 × 已验收比例 × 实际分摊比例)" />
 
         <TextView
             style="@style/Data"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="占比 = 个人积分 ÷ 小组总分" />
+            android:text="占比 = 个人积分 ÷ 全组已确认积分 × 100%" />
 
         <TextView
             android:id="@+id/footerNote"

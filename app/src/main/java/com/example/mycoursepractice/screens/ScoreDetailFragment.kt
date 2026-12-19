@@ -8,7 +8,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
-import com.example.mycoursepractice.data.Demo
+import com.example.mycoursepractice.data.*
+import com.example.mycoursepractice.ui.*
 import com.example.mycoursepractice.data.WorkItem
 import com.example.mycoursepractice.ui.Motion
 import com.example.mycoursepractice.ui.bindBackBar
@@ -42,33 +43,33 @@ class ScoreDetailFragment : Fragment() {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        val member = Demo.member(memberId)
+        val member = Workspace.member(memberId)
         bindBackBar(rootView, "成员明细")
 
-        rootView.findViewById<TextView>(R.id.kicker).text = Demo.groupLabel
+        rootView.findViewById<TextView>(R.id.kicker).text = Workspace.groupLabel
         rootView.findViewById<TextView>(R.id.initialText).text = member.initial
         rootView.findViewById<TextView>(R.id.memberName).text = buildString {
             append(member.name)
-            if (member.id == Demo.VIEWER) append(" · 你")
+            if (member.id == Workspace.viewer) append(" · 你")
         }
 
-        val score = Demo.scoreOf(member.id)
+        val score = Workspace.scoreOf(member.id)
         rootView.findViewById<TextView>(R.id.scoreText).apply {
-            text = n1(score)
+            text = decimal(score)
             tnum()
         }
-        rootView.findViewById<TextView>(R.id.ratioText).text = "占比 " + pct1(Demo.ratioOf(member.id))
+        rootView.findViewById<TextView>(R.id.ratioText).text = "占比 " + (member.percent?.let(::pct1) ?: "—")
 
-        val items = Demo.shareItemsOf(member.id).sortedBy { it.no }
-        val confirmed = items.filter { it.accepted > 0 }
-        val open = items.filter { it.accepted == 0 }
+        val items = Workspace.shareItemsOf(member.id).sortedBy { it.no }
+        val confirmed = items.filter { it.status == "confirmed" }
+        val open = items.filter { it.status != "confirmed" }
 
         rootView.findViewById<TextView>(R.id.countText).text =
             "${confirmed.size} / ${items.size} 项已确认" +
-                if (open.isEmpty()) "" else " · ${open.size} 项待确认"
+                if (open.isEmpty()) "" else " · ${open.size} 项未计分"
         rootView.findViewById<TextView>(R.id.lineCount).text = "${confirmed.size} 项"
         rootView.findViewById<TextView>(R.id.footerNote).text =
-            "快照 ${Demo.SNAPSHOT} · ${Demo.RULE}"
+            "快照 ${Workspace.SNAPSHOT} · ${Workspace.RULE}"
 
         val rows = mutableListOf<View>()
         val confirmedList = rootView.findViewById<LinearLayout>(R.id.lineRows)
@@ -77,7 +78,7 @@ class ScoreDetailFragment : Fragment() {
             val row = lineRow(item, filled = true)
             confirmedList.addView(row)
             rows.add(row)
-            row.setOnClickListener { Motion.settle(row) }
+            row.setOnClickListener { push(ItemDetailFragment.newInstance(item.id)) }
         }
 
         val openList = rootView.findViewById<LinearLayout>(R.id.openRows)
@@ -85,6 +86,7 @@ class ScoreDetailFragment : Fragment() {
         rootView.findViewById<View>(R.id.openBlock).show(open.isNotEmpty())
         open.forEach { item ->
             val row = lineRow(item, filled = false)
+            row.setOnClickListener { push(ItemDetailFragment.newInstance(item.id)) }
             openList.addView(row)
             rows.add(row)
         }
@@ -103,12 +105,12 @@ class ScoreDetailFragment : Fragment() {
         val formula = row.findViewById<TextView>(R.id.lineFormula)
 
         if (filled) {
-            score.text = n1(item.scoreOf(memberId))
-            formula.text = Demo.formula(item, memberId)
+            score.text = decimal(item.scoreOf(memberId))
+            formula.text = Workspace.formula(item, memberId)
         } else {
             score.text = "—"
             score.setTextColor(colorOf(R.color.line))
-            formula.text = "待确认 · 若 100% 则 ${n1(item.points * item.shareOf(memberId))}"
+            formula.text = Workspace.formula(item, memberId)
             formula.setTextColor(colorOf(R.color.ochre))
         }
         return row

@@ -14,7 +14,8 @@ import android.widget.Toast
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
 import com.example.mycoursepractice.data.Course
-import com.example.mycoursepractice.data.Demo
+import com.example.mycoursepractice.data.*
+import com.example.mycoursepractice.ui.*
 import com.example.mycoursepractice.ui.Motion
 import com.example.mycoursepractice.ui.bindBackBar
 import com.example.mycoursepractice.ui.colorOf
@@ -48,6 +49,8 @@ class CreateProjectFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         bindBackBar(root, "创建项目")
 
+        if (Workspace.courses.none { it.ownerId == Workspace.viewer }) addingCourse = true
+        newCourseBox.showIf(addingCourse)
         buildChips()
         buildTemplates()
         bindApproval()
@@ -62,7 +65,7 @@ class CreateProjectFragment : Fragment() {
 
     private fun buildChips() {
         chips.removeAllViews()
-        Demo.courses.forEach { course ->
+        Workspace.courses.filter { it.ownerId == Workspace.viewer }.forEach { course ->
             chips.addView(chip(course.code, selectedCourse?.id == course.id) {
                 selectedCourse = course
                 addingCourse = false
@@ -147,19 +150,20 @@ class CreateProjectFragment : Fragment() {
                 warn("新课需要一个代码和一个名称")
                 return
             }
-            Demo.addCourse(code, cname, "2026 秋")
+            Course("", code, cname, java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString(), Workspace.viewer)
         }
 
-        val points = root.findViewById<EditText>(R.id.pointsField).text.toString().toDoubleOrNull()
+        val points = root.findViewById<EditText>(R.id.pointsField).text.toString().toIntOrNull()
         if (points == null || points <= 0 || points > 1000) {
             warn("总分要在 1–1000 之间")
             return
         }
 
-        val templateKey = listOf("空白", "按周", "按交付物")[template]
-        val project = Demo.createProject(course.id, name, templateKey, points, requireApproval)
-        Motion.stamp(root.findViewById(R.id.cta))
-        tabHost()?.openProject(project.id)
+        if (template != 0 && points < 4) return warn("使用四项模板至少需要 4 分")
+        val options = ProjectDraft(course, name, points, requireApproval, template, Workspace.viewer)
+        remote(root.findViewById(R.id.cta), true, ::warn, call = { createProject(options) }) { pid ->
+            tabHost()?.openProject(pid)
+        }
     }
 
     private fun warn(text: String) {

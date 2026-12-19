@@ -23,7 +23,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-medium"
-            android:text="交互设计大作业"
+            android:text=""
             android:textColor="@color/ink"
             android:textSize="16sp" />
 
@@ -33,7 +33,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="GROUP 16 · 4 人 · 计划 v3" />
+            android:text="" />
     </LinearLayout>
 
     <TextView
@@ -42,7 +42,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginEnd="8dp"
-        android:text="待确认 3" />
+        android:text="" />
 
     <ImageView
         android:layout_width="14dp"

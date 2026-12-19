@@ -45,7 +45,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="项目归到一门课程下；创建后你会成为发起人，负责确认完成度。" />
+                android:text="创建后你将成为组长，可邀请成员并安排分工。成果需由提交人以外的成员验收。" />
 
             <View
                 android:layout_width="match_parent"
@@ -187,7 +187,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:fontFamily="sans-serif-medium"
-                        android:text="加入需要我确认"
+                        android:text="加入需管理员审批"
                         android:textColor="@color/ink"
                         android:textSize="14sp" />
 

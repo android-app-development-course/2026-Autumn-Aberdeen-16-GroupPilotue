@@ -12,7 +12,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
-import com.example.mycoursepractice.data.Demo
+import com.example.mycoursepractice.data.*
+import com.example.mycoursepractice.ui.*
 import com.example.mycoursepractice.data.Stage
 import com.example.mycoursepractice.data.WorkItem
 import com.example.mycoursepractice.ui.action
@@ -56,13 +57,6 @@ class BoardFragment : Fragment() {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        rootView.findViewById<TextView>(R.id.courseLabel).text = Demo.courseLabel
-        rootView.findViewById<TextView>(R.id.groupLabel).text = Demo.groupLabel
-        rootView.findViewById<TextView>(R.id.planLabel).text = Demo.planLabel
-        rootView.findViewById<TextView>(R.id.screenTitle).apply {
-            text = Demo.projectName
-            setOnClickListener { tabHost()?.openLibrary() }
-        }
         rootView.findViewById<View>(R.id.screenTitle).setOnClickListener {
             tabHost()?.openLibrary()
         }
@@ -78,16 +72,17 @@ class BoardFragment : Fragment() {
         rebuild(animate = true)
 
         pendingStrip.setOnClickListener {
-            Demo.pendingForViewer().firstOrNull()?.let { open(it, pendingStrip) }
+            Workspace.pendingForViewer().firstOrNull()?.let { open(it, pendingStrip) }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        if (lastVersion != -1 && lastVersion != Demo.version) {
+        if (lastVersion != -1 && lastVersion != Workspace.version) {
             rebuild(animate = false)
         }
-        lastVersion = Demo.version
+        lastVersion = Workspace.version
+        syncPage { rebuild(false) }
     }
 
     override fun onDestroyView() {
@@ -126,7 +121,7 @@ class BoardFragment : Fragment() {
     private fun refreshTicks() {
         Stage.values().forEach { stage ->
             val cell = tickCells[stage] ?: return@forEach
-            cell.second.text = Demo.itemsOf(stage).size.toString()
+            cell.second.text = Workspace.itemsOf(stage).size.toString()
             val selected = filter == stage
             cell.first.setBackgroundColor(
                 if (selected) colorOf(R.color.accent) else Color.TRANSPARENT
@@ -142,32 +137,25 @@ class BoardFragment : Fragment() {
 
     private fun buildMembers() {
         memberRail.removeAllViews()
-        memberRail.gravity = if (Demo.members.size <= 2) Gravity.START else Gravity.CENTER_VERTICAL
-        Demo.members.forEach { member ->
+        memberRail.gravity = if (Workspace.members.size <= 2) Gravity.START else Gravity.CENTER_VERTICAL
+        Workspace.members.forEach { member ->
             val cell = layoutInflater.inflate(R.layout.cell_member, memberRail, false)
-            if (Demo.members.size <= 2) {
+            if (Workspace.members.size <= 2) {
                 cell.layoutParams = LinearLayout.LayoutParams(dp(96f), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     marginEnd = dp(12f)
                 }
             }
             cell.findViewById<TextView>(R.id.avatar).text = member.initial
             cell.findViewById<TextView>(R.id.memberName).text = member.name
-            cell.findViewById<TextView>(R.id.memberPct).text = pct1(Demo.ratioOf(member.id))
+            cell.findViewById<TextView>(R.id.memberPct).text = member.percent?.let(::pct1) ?: "—"
             memberRail.addView(cell)
-        }
-    }
-
-    private fun refreshMembers() {
-        memberRail.children().forEachIndexed { index, cell ->
-            val member = Demo.members.getOrNull(index) ?: return@forEachIndexed
-            cell.findViewById<TextView>(R.id.memberPct).text = pct1(Demo.ratioOf(member.id))
         }
     }
 
     // ── Pending strip ───────────────────────────────────────────────────
 
     private fun refreshPending() {
-        val pending = Demo.pendingForViewer()
+        val pending = Workspace.pendingForViewer()
         pendingStrip.showIf(pending.isNotEmpty())
         pendingText.text = "待你确认 · ${pending.size}"
     }
@@ -175,6 +163,14 @@ class BoardFragment : Fragment() {
     // ── Sections ────────────────────────────────────────────────────────
 
     private fun rebuild(animate: Boolean) {
+        rootView.findViewById<TextView>(R.id.screenTitle).text = Workspace.projectName
+        rootView.findViewById<TextView>(R.id.courseLabel).text = Workspace.courseLabel
+        rootView.findViewById<TextView>(R.id.groupLabel).text = Workspace.groupLabel + " ›"
+        rootView.findViewById<View>(R.id.addItem).showIf(Workspace.current.manager && !Workspace.current.archived)
+        rootView.findViewById<TextView>(R.id.planLabel).apply {
+            text = Workspace.planLabel + " · 刷新"
+            setOnClickListener { syncPage { rebuild(false) } }
+        }
         refreshTicks()
         buildMembers()
         refreshPending()
@@ -195,7 +191,7 @@ class BoardFragment : Fragment() {
         var index = 0
 
         stages.forEach { stage ->
-            val items = Demo.itemsOf(stage)
+            val items = Workspace.itemsOf(stage)
             if (filter == null && items.isEmpty()) return@forEach
             index++
             sections.addView(sectionHeader(index, stage, items.size))
@@ -292,22 +288,22 @@ class BoardFragment : Fragment() {
         row.findViewById<TextView>(R.id.rowNo).text = String.format("%02d", item.no)
         row.findViewById<TextView>(R.id.rowTitle).text = item.title
 
-        val owner = Demo.member(item.ownerId).name
+        val owner = Workspace.nameOf(item.ownerId)
         row.findViewById<TextView>(R.id.rowMeta).text =
-            "$owner · ${item.points} 分 · ${Demo.shareSummary(item)}"
+            "$owner · ${item.points} 分 · ${Workspace.shareSummary(item)}"
 
         val score = row.findViewById<TextView>(R.id.rowScore)
         val state = row.findViewById<TextView>(R.id.rowState)
 
-        if (item.accepted > 0) {
-            score.text = n1(item.confirmedPoints)
+        if (item.status == "confirmed") {
+            score.text = decimal(item.confirmedPoints)
             score.setTextColor(colorOf(R.color.ink))
         } else {
             score.text = "—"
             score.setTextColor(colorOf(R.color.line))
         }
 
-        state.text = item.stage.label
+        state.text = if (item.status == "disputed") "争议中" else item.stage.label
         state.background = null
         state.setPadding(0, 0, 0, 0)
         when (item.stage) {
@@ -321,7 +317,10 @@ class BoardFragment : Fragment() {
             Stage.NOT_STARTED -> state.setTextColor(colorOf(R.color.muted))
         }
 
-        row.findViewById<TextView>(R.id.rowAffected).showIf(item.affected)
+        row.findViewById<TextView>(R.id.rowAffected).apply {
+            text = if (item.status == "disputed") "争议中" else "前置阻塞"
+            showIf(item.affected)
+        }
         row.setOnClickListener { open(item, row) }
     }
 
@@ -331,5 +330,3 @@ class BoardFragment : Fragment() {
         push(ItemDetailFragment.newInstance(item.id), source, name)
     }
 }
-
-private fun ViewGroup.children(): List<View> = (0 until childCount).map { getChildAt(it) }

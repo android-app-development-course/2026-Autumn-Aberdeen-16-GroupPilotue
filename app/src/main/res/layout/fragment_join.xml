@@ -44,7 +44,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="问发起人要 6 位邀请码。先看项目长什么样，再决定加不加入。" />
+                android:text="向小组管理员索取邀请码，注意区分大小写。" />
 
             <EditText
                 android:id="@+id/codeField"
@@ -54,13 +54,13 @@
                 android:background="@drawable/bg_field_line"
                 android:fontFamily="serif"
                 android:gravity="center"
-                android:inputType="textCapCharacters"
-                android:letterSpacing="0.24"
-                android:maxLength="6"
+                android:inputType="textNoSuggestions"
+                android:letterSpacing="0.04"
+                android:maxLength="64"
                 android:paddingTop="14dp"
                 android:paddingBottom="14dp"
                 android:textColor="@color/ink"
-                android:textSize="26sp" />
+                android:textSize="17sp" />
 
             <TextView
                 android:id="@+id/inviteFill"
@@ -113,12 +113,12 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp" />
 
-                <LinearLayout
+                <TextView
                     android:id="@+id/previewFacts"
+                    style="@style/Meta"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:orientation="vertical" />
+                    android:layout_marginTop="12dp" />
             </LinearLayout>
 
             <TextView

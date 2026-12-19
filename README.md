@@ -9,6 +9,8 @@ AI Group Planning and Collaboration Platform
 
 > 进度有变化，下一步有办法。
 
+> 当前 Android 客户端已接入本地后端。可从[运行说明](docs/CLIENT.md)开始使用。下文包含产品规划，本次交付使用手动分工与验收，暂未接入 AI。
+
 ## GroupPilot 是什么？
 
 GroupPilot 是一个帮助大学生小组共同完成课程作业的 AI 协作平台。
@@ -91,34 +93,40 @@ PPT 与讲稿修订于 **2026-10-28**，商业计划沿用 **2026-10-26** 版。
 
 PPT 共 13 页，其中前 11 页主讲、后 2 页备用。汇报先介绍产品定位与功能，再介绍目标用户、市场分析和实施方案。讲稿约 9–10 分钟。
 
-## Android 演示客户端（当前可运行）
+## 独立后端（本地可运行）
 
-界面原型已经可以装到手机上跑，用来验证交互与算法，**不含后端、AI 与真实文件解析**。
+[server/README.md](server/README.md) 包含启动、接口、备份和验收说明。Node.js 24 + SQLite 后端已支持账号、项目协作、任务依赖、分工提案、文件版本与本地解析、成果验收、贡献核算、争议与修正、站内通知和 JSON 报告。无需 AI 密钥。
 
-**登录**：任意用户名 + 6 位以上密码（演示不校验真伪；注册按钮只给说明）。登录后进入项目库；点头像进「个人信息」可改头像 / 实名 / 电话 / 邮箱 / 密码，退出登录也在那里；右上齿轮只管字号。
-
-**建议演示路径**：
-
-1. 登录 → 项目库（3 门课、4 个项目、1 条邀请）
-2. 点 `交互设计大作业` → 板（1/1/3/7，待你确认 3 项）
-3. 点 08 动效与转场 → 详情 → `确认完成` → 选 100% → 看三条影响 → 确认
-4. 回板：待确认 2、已完成 8；切到 `结算` 看总分从 67.0 变 71.0
-5. 点成员行 → 成员明细（逐条算式）；点 `结算单` 页脚规则看计算方式
-6. 材料 → 项目简介.pdf → 要求对照；解析失败那份给出两条出路
-7. 点抬头 `[头像] wsq ›` → 个人信息：点 avatar 从相册选一张图（或留空用首字）、改实名叫 `何嘉俊` → 保存 → 抬头与成员栏同步
-8. 任意页右上齿轮 → 只剩字号（大 / 中 / 小）
-
-**构建与安装**：
-
-```
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+```powershell
+cd server
+npm.cmd ci --ignore-scripts
+npm.cmd test
+npm.cmd start
 ```
 
-- 已签名的演示包：`dist/GroupPilot-1.0.apk`（安装说明见 `dist/安装说明.md`）
-- 设计说明：`docs/UI设计说明.md`（设计语言、逐页 rationale、动效规范、85 秒脚本）
-- 功能与层级：`docs/UI功能与层级.md` + `docs/gui-hierarchy.png`
-- 数据全在内存（`data/Demo.kt`），**重启即重置**；登录态存在本机 `SharedPreferences`
+默认健康检查为 [http://127.0.0.1:8080/health](http://127.0.0.1:8080/health)。本地处理 PDF 文字层、PPTX、DOCX、UTF-8 文字和中英文截图 OCR。短音频可上传、校验时长和人工标注时间段。自动转写和 AI 建议暂未实现。
+
+## Android 客户端
+
+保持后端运行，在仓库根目录另开 PowerShell。常规 Debug 包通过 `http://10.0.2.2:8080` 访问宿主机。模拟器和离线 Gradle 缓存的准备步骤见[客户端文档](docs/CLIENT.md)。
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+$env:TEMP = (New-Item -ItemType Directory -Force .adbtmp).FullName
+$env:TMP = $env:TEMP
+.\gradlew.bat --offline :app:assembleDebug
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+adb shell am start -n com.example.mycoursepractice/.MainActivity
+```
+
+1. 在登录页填写新账号和 8 到 128 位密码，点「注册账号」。新账号的项目库为空，原演示登录态、样例课程和任务不导入。
+2. 组长创建课程和项目，点看板上方的小组名，定向邀请已注册账号或生成邀请码。组员从项目库加入。开启审批时由管理者确认申请。
+3. 添加工作项，填写负责人、分数、分摊和验收标准。组员可记录进度，提交文件、链接或文字。
+4. 由提交人以外的成员验收。结算页展示服务端积分和占比，点成员可核对算式，也可导出 JSON 报告。需要调整时提交提案，在收件箱查看并投票。
+
+跨设备使用页面刷新和站内通知。账号、项目、文件与积分保存在服务器上，重新打开应用后会恢复有效会话并读取数据。旧版 `dist/GroupPilot-1.0.apk` 仍是历史演示包。
+
+[页面与权限](docs/UI功能与层级.md) · [导航图](docs/ui-map/README.md) · [模拟器验收](docs/CLIENT.md#模拟器集成测试) · [服务端接口](server/README.md)
 
 ## 团队分工
 
@@ -157,7 +165,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## 当前状态与验证计划
 
-当前处于产品方案与公开资料调研阶段：Android 界面演示客户端已可安装运行（见上节），但后端、AI 分析与真实文件解析尚未实现，也没有完成原型实测或师生访谈。
+Android 与 Node.js / SQLite 后端已在模拟器联调，覆盖双账号入组、分摊、真实文件提交、验收、报告和重启恢复。服务端另有 HTTP 集成测试。AI 分析、师生访谈和试点仍待开展。
 
 后续计划：
 
@@ -167,4 +175,4 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 重点验证要求理解是否准确、延期影响是否识别完整、贡献积分是否可解释和复算，以及成员是否愿意持续使用。
 
-以上功能和指标均为计划，尚非已经验证的产品效果。
+技术验收只验证功能行为，产品效果仍需通过实际试点评估。

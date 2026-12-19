@@ -1,0 +1,25 @@
+{
+  "name": "grouppilot-server",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=24.14.0"
+  },
+  "scripts": {
+    "start": "node src/start.js",
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\"",
+    "migrate": "node src/admin.js migrate",
+    "seed": "node src/admin.js seed"
+  },
+  "dependencies": {
+    "@tesseract.js-data/chi_sim": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "image-size": "2.4.0",
+    "music-metadata": "11.16.1",
+    "pdfjs-dist": "5.7.284",
+    "saxes": "6.0.0",
+    "tesseract.js": "7.0.0",
+    "yauzl": "3.4.0"
+  }
+}

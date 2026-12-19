@@ -57,7 +57,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="5dp"
-            android:text="受影响 · 需重新确认分摊"
+            android:text=""
             android:visibility="gone" />
     </LinearLayout>
 

@@ -52,7 +52,7 @@
                         android:background="@drawable/bg_avatar_lg"
                         android:fontFamily="serif"
                         android:gravity="center"
-                        android:text="何"
+                        android:text=""
                         android:textColor="@color/accent"
                         android:textSize="26sp" />
                 </FrameLayout>
@@ -70,7 +70,7 @@
                         android:layout_height="wrap_content"
                         android:fontFamily="serif"
                         android:maxLines="1"
-                        android:text="何嘉俊"
+                        android:text=""
                         android:textColor="@color/ink"
                         android:textSize="22sp" />
 
@@ -237,7 +237,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
-            android:text="资料只存在这台设备上；退出后回到登录页"
+            android:text="资料同步到账号，登录账号名不可修改"
             android:textColor="@color/ink_40"
             android:textSize="11sp" />
     </LinearLayout>

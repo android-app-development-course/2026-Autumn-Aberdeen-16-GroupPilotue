@@ -49,7 +49,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
                     android:layout_weight="1"
-                    android:text="CS4001 · 人机交互" />
+                    android:text="" />
 
                 <ImageView
                     android:id="@+id/addItem"
@@ -82,7 +82,7 @@
                     style="@style/Micro"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="GROUP 16" />
+                    android:text="" />
             </LinearLayout>
 
             <TextView
@@ -105,7 +105,7 @@
                 android:layout_marginBottom="3dp"
                 android:fontFamily="serif"
                 android:letterSpacing="0"
-                android:text="计划 v3"
+                android:text=""
                 android:textSize="12sp" />
 
             <TextView
@@ -175,7 +175,7 @@
                 android:layout_weight="1"
                 android:fontFamily="sans-serif-medium"
                 android:includeFontPadding="false"
-                android:text="待你确认 · 3"
+                android:text=""
                 android:textColor="@color/accent"
                 android:textSize="14sp" />
 
@@ -209,7 +209,7 @@
             android:paddingTop="16dp"
             android:paddingEnd="24dp"
             android:paddingBottom="2dp"
-            android:text="筛选 · 待确认　再点一次取消"
+            android:text=""
             android:visibility="gone" />
 
         <LinearLayout

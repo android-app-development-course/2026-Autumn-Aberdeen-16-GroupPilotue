@@ -12,7 +12,8 @@ import android.widget.Toast
 import androidx.core.content.getSystemService
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
-import com.example.mycoursepractice.data.Demo
+import com.example.mycoursepractice.data.*
+import com.example.mycoursepractice.ui.*
 import com.example.mycoursepractice.data.Stage
 import com.example.mycoursepractice.data.WorkItem
 import com.example.mycoursepractice.ui.Motion
@@ -42,7 +43,7 @@ class ItemEditFragment : Fragment() {
     }
 
     private val percentFields = LinkedHashMap<String, EditText>()
-    private var ownerId: String = Demo.VIEWER
+    private var ownerId: String = ""
     private var editing: WorkItem? = null
 
     override fun onCreateView(
@@ -52,10 +53,12 @@ class ItemEditFragment : Fragment() {
     ): View = inflater.inflate(R.layout.fragment_item_edit, container, false)
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        percentFields.clear()
+        val project = Workspace.current
         val argId = arguments?.getString("itemId")
-        val item = argId?.let { Demo.item(it) }
+        val item = argId?.let { Workspace.item(it) }
         editing = item
-        ownerId = item?.ownerId ?: Demo.VIEWER
+        ownerId = item?.ownerId ?: Workspace.viewer
 
         bindBackBar(view, if (item == null) "新建工作项" else "编辑 " + "%02d".format(item.no))
 
@@ -75,19 +78,24 @@ class ItemEditFragment : Fragment() {
         view.findViewById<TextView>(R.id.titleText).text =
             if (item == null) "新建工作项" else item.title
         view.findViewById<TextView>(R.id.metaText).text =
-            if (item == null) "编号会自动分配到 " + "%02d".format(Demo.nextItemNo()) + "，填完就能进板"
-            else "${Demo.nameOf(item.ownerId)} · ${item.points} 分 · ${Demo.shareSummary(item)}"
+            if (item == null) "编号由服务器分配，验收标准与分摊将同步给小组"
+            else "${Workspace.nameOf(item.ownerId)} · ${item.points} 分 · ${Workspace.shareSummary(item)}"
 
         // ── 负责人 ────────────────────────────────────────────────────────
         val chips = view.findViewById<LinearLayout>(R.id.ownerChips)
         val chipViews = LinkedHashMap<String, TextView>()
-        Demo.members.forEach { m ->
+        Workspace.members.forEach { m ->
             val chip = TextView(requireContext()).apply {
                 text = m.name
                 sans(); sp(12f)
                 setPadding(dp(14f), dp(9f), dp(14f), dp(9f))
                 setOnClickListener {
+                    val old = ownerId
                     ownerId = m.id
+                    if (item == null && percentFields[old]?.text.toString() == "100") {
+                        percentFields[old]?.setText("0")
+                        percentFields[m.id]?.setText("100")
+                    }
                     chipViews.forEach { (id, v) -> paintChip(v, id == ownerId) }
                     chips.post { chips.requestLayout() }
                 }
@@ -105,8 +113,8 @@ class ItemEditFragment : Fragment() {
         // ── 分值 ──────────────────────────────────────────────────────────
         fun paintHint() {
             val points = pointsField.text.toString().toIntOrNull() ?: 0
-            val allocated = Demo.allocatedPoints() - (item?.points ?: 0) + points
-            val plan = Demo.current.totalPoints.toInt()
+            val allocated = Workspace.allocatedPoints() - (item?.points ?: 0) + points
+            val plan = Workspace.current.totalPoints.toInt()
             pointsHint.text = if (allocated <= plan) {
                 "已分配 $allocated / $plan · 还剩 ${plan - allocated}"
             } else {
@@ -137,7 +145,7 @@ class ItemEditFragment : Fragment() {
 
         // ── 分摊 ──────────────────────────────────────────────────────────
         val rows = view.findViewById<LinearLayout>(R.id.shareRows)
-        Demo.members.forEach { m ->
+        Workspace.members.forEach { m ->
             val row = LinearLayout(requireContext()).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
@@ -146,16 +154,14 @@ class ItemEditFragment : Fragment() {
             row.addView(TextView(requireContext()).apply {
                 text = m.name
                 sans(); sp(13f)
-                setTextColor(colorOf(if (m.id == Demo.VIEWER) R.color.accent else R.color.ink))
+                setTextColor(colorOf(if (m.id == Workspace.viewer) R.color.accent else R.color.ink))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             val field = EditText(requireContext()).apply {
-                setText(
-                    ((item?.shareOf(m.id) ?: if (m.id == ownerId) 1.0 else 0.0) * 100).roundToInt()
-                        .toString()
-                )
-                inputType = android.text.InputType.TYPE_CLASS_NUMBER
-                filters = arrayOf(android.text.InputFilter.LengthFilter(3))
+                val initial = item?.shareOf(m.id) ?: if (m.id == ownerId) 1.0 else 0.0
+                setText(decimal(kotlin.math.round(initial * 10000) / 100))
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                filters = arrayOf(android.text.InputFilter.LengthFilter(6))
                 gravity = android.view.Gravity.END
                 sans(); tnum(); sp(14f)
                 setTextColor(colorOf(R.color.ink))
@@ -180,79 +186,85 @@ class ItemEditFragment : Fragment() {
         dueField.setText(item?.due ?: "")
         noteField.setText(item?.note ?: "")
 
-        cta.text = if (item == null) "添加到板" else "保存修改"
-        footerNote.text = if (item == null)
-            "添加到板后，其他成员会看到这一行" else
-            "改动会记在「改动记录」里，计分立即重算"
-
-        val locked = item != null && Demo.locked(item)
-        if (locked) {
-            listOf<View>(
-                titleField, pointsField, placeField, dueField, noteField, stageBar, formBar
-            ).forEach { it.isEnabled = false }
-            percentFields.values.forEach { it.isEnabled = false }
-            chipViews.values.forEach { it.isEnabled = false; it.alpha = 0.5f }
-            cta.isEnabled = false
-            cta.alpha = 0.55f
-            cta.text = "已确认 · 不可修改"
-            footerNote.text = "已确认的任务锁定；要改分数请走修正申请"
-            warn.text = "这一项已有确认记录，计分字段不能再改。"
-            warn.show(true)
-        } else if (item != null && !Demo.canEdit(item)) {
-            listOf<View>(pointsField).forEach { it.isEnabled = false }
-            percentFields.values.forEach { it.isEnabled = false }
-            warn.text = "只有发起人或这项的负责人能改；你可以提交修正申请。"
-            warn.show(true)
-            cta.isEnabled = false
-            cta.alpha = 0.55f
-        } else if (item != null && item.stage == Stage.PENDING) {
-            // 待确认：证据已交、等确认，这时只允许改描述性字段。
-            pointsField.isEnabled = false
-            percentFields.values.forEach { it.isEnabled = false }
-            chipViews.values.forEach { it.isEnabled = false; it.alpha = 0.5f }
-            stageBar.isEnabled = false
-            warn.text = "待确认期间只能改标题、位置、截止与说明；分值、分摊和负责人已锁定。"
-            warn.show(true)
-            footerNote.text = "确认后再改分数，请走修正申请"
+        val extras = requireContext().column()
+        val parent = noteField.parent as LinearLayout
+        parent.addView(extras, parent.indexOfChild(noteField) + 1)
+        extras.addView(requireContext().label("验收标准（必填）"))
+        val standard = extras.input("写清楚怎样验收", item?.standard.orEmpty())
+        val dependencies = item?.dependencies.orEmpty().toMutableSet()
+        val candidates = project.items.filter { it.id != item?.id }
+        if (candidates.isNotEmpty()) extras.addView(requireContext().label("前置任务 · 可多选"))
+        for (task in candidates) {
+            extras.addView(android.widget.CheckBox(requireContext()).apply {
+                text = task.title
+                isChecked = task.id in dependencies
+                setOnCheckedChangeListener { _, selected ->
+                    if (selected) dependencies.add(task.id) else dependencies.remove(task.id)
+                }
+            })
         }
-
-        if (item != null && Demo.canDelete(item)) {
-            deleteLink.show(true)
-            deleteLink.setOnClickListener {
-                androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                    .setTitle("删除这一项？")
-                    .setMessage("删除后编号不回填，" + "%02d".format(item.no) + " 会空着。")
-                    .setNegativeButton("取消", null)
-                    .setPositiveButton("删除") { _, _ ->
-                        Demo.deleteItem(item)
-                        popBack()
-                    }
-                    .show()
+        val partial = item?.status == "confirmed"
+        if (item != null) {
+            stageBar.visibility = View.GONE
+            val stageParent = stageBar.parent as LinearLayout
+            stageParent.getChildAt(stageParent.indexOfChild(stageBar) - 1)?.visibility = View.GONE
+            if (partial) {
+                listOf<View>(titleField, pointsField, noteField, standard).forEach { it.isEnabled = false }
+                if (item.accepted > 0) percentFields.values.forEach { it.isEnabled = false }
+                for (i in 0 until extras.childCount) extras.getChildAt(i).isEnabled = false
             }
         }
-
+        val reason = if (item == null) null else extras.input("变更原因（必填）")
+        cta.text = if (item == null) "添加到板" else "发起变更提案"
+        footerNote.text = if (item == null) "所有成员均可查看" else "到收件箱确认，相关成员全部同意后生效"
+        deleteLink.show(item != null && !partial)
+        if (item != null && !partial) {
+            deleteLink.text = "提议删除"
+            deleteLink.setOnClickListener {
+                confirm("提议删除工作项", item.title) {
+                    remote(deleteLink, call = { propose(project, item, obj("remove" to true), "删除 ${item.title}") }) {
+                        notice("删除提案已发出，请到收件箱确认")
+                        popBack()
+                    }
+                }
+            }
+            if (item.points >= 2) extras.button("提议拆成两个工作项") { button ->
+                form("拆分，保持总分 ${item.points}", listOf("第一项名称" to "", "第一项分值" to "",
+                    "第二项名称" to "", "拆分原因" to "")) { values ->
+                    val first = values[1].toIntOrNull() ?: return@form notice("请填写整数分值")
+                    val children = org.json.JSONArray()
+                    for (index in 0..1) {
+                        children.put(obj("title" to values[index * 2], "ownerId" to item.ownerId,
+                            "points" to if (index == 0) first else item.points - first, "criteria" to item.standard,
+                            "shares" to org.json.JSONObject(item.shares.mapValues { kotlin.math.round(it.value * 10000) / 100 }),
+                            "delivery" to item.form, "location" to item.location, "description" to item.note,
+                            "dueAt" to parseDue(item.due)))
+                    }
+                    remote(button, call = { propose(project, item, obj("split" to children), values[3]) }) {
+                        notice("已发出拆分提案，请到收件箱确认")
+                        popBack()
+                    }
+                }
+            }
+        }
         cta.setOnClickListener {
             val title = titleField.text.toString().trim()
             if (title.isEmpty()) return@setOnClickListener fail(warn, titleField, "标题不能为空")
             val points = pointsField.text.toString().toIntOrNull()
                 ?: return@setOnClickListener fail(warn, pointsField, "分值要填数字")
-            if (points < 1) return@setOnClickListener fail(warn, pointsField, "分值至少 1")
-
-            val shares = LinkedHashMap<String, Double>()
+            val shares = org.json.JSONObject()
             var sum = 0
-            percentFields.forEach { (id, f) ->
-                val p = f.text.toString().toIntOrNull() ?: 0
-                if (p > 0) {
-                    shares[id] = p / 100.0
-                    sum += p
-                }
+            for ((user, field) in percentFields) {
+                val percent = field.text.toString().ifBlank { "0" }.toDoubleOrNull()
+                if (percent == null || percent !in 0.0..100.0 || kotlin.math.abs(percent * 100 - (percent * 100).roundToInt()) > 1e-7)
+                    return@setOnClickListener fail(warn, field, "分摊请填写 0–100，最多两位小数")
+                if (percent > 0) shares.put(user, percent)
+                sum += (percent * 100).roundToInt()
             }
-            if (shares.isEmpty()) return@setOnClickListener fail(warn, null, "至少给一个人分摊")
-            if (sum != 100) return@setOnClickListener fail(warn, null, "分摊加起来要是 100%（现在是 $sum%）")
-
-            if (shares.keys.none { it == ownerId }) {
-                return@setOnClickListener fail(warn, null, "负责人不在分摊里，先给他分一点")
-            }
+            if (sum != 10000) return@setOnClickListener fail(warn, null, "分摊合计应为 100%")
+            if (standard.text.isBlank()) return@setOnClickListener fail(warn, standard, "请填写验收标准")
+            val why = reason?.text?.toString()?.trim().orEmpty()
+            if (item != null && why.isEmpty()) return@setOnClickListener fail(warn, reason, "请填写变更原因")
 
             requireContext().getSystemService<InputMethodManager>()
                 ?.hideSoftInputFromWindow(cta.windowToken, 0)
@@ -260,14 +272,31 @@ class ItemEditFragment : Fragment() {
             val due = dueField.text.toString().trim()
             val place = placeField.text.toString().trim()
             val note = noteField.text.toString().trim()
-            if (item == null) {
-                Demo.createItem(title, ownerId, points, shares, stage, due, form, place, note)
-            } else {
-                Demo.updateItem(item, title, ownerId, points, shares, stage, due, form, place, note)
+            val time = parseDue(due)
+            if (time == null && due.isNotBlank()) return@setOnClickListener fail(warn, dueField, "请填 yyyy-MM-dd HH:mm 或 yyyy-MM-dd")
+            val body = obj("ownerId" to ownerId, "delivery" to form, "location" to place, "dueAt" to time)
+            if (item == null || item.accepted == 0) body.put("shares", shares)
+            if (!partial) body.put("title", title).put("points", points).put("description", note)
+                .put("criteria", standard.text.toString().trim()).put("dependencies", org.json.JSONArray(dependencies.toList()))
+            val initial = stage
+            remote(cta, sync = item == null, failure = { fail(warn, null, it) }, call = {
+                if (item == null) {
+                    val created = post("/projects/${project.id}/items", body)
+                    if (initial == Stage.DOING) patch("/items/${created.str("id")}",
+                        obj("stage" to "doing", "version" to created.getInt("version")))
+                } else propose(project, item, obj("patch" to body), why)
+            }) {
+                if (item != null) notice("提案已发出，请到收件箱确认")
+                popBack()
             }
-            Motion.stamp(cta)
-            cta.postDelayed({ popBack() }, 150)
         }
+    }
+
+    private fun parseDue(value: String): Long? {
+        if (value.isBlank()) return null
+        val text = if (value.length == 10) "$value 23:59" else value
+        val parser = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).apply { isLenient = false }
+        return runCatching { parser.parse(text)?.takeIf { parser.format(it) == text }?.time }.getOrNull()
     }
 
     private fun fail(warn: TextView, field: EditText?, text: String) {

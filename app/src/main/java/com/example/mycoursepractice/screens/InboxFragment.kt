@@ -1,97 +1,54 @@
 package com.example.mycoursepractice.screens
 
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.widget.*
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
-import com.example.mycoursepractice.data.Demo
-import com.example.mycoursepractice.ui.Motion
-import com.example.mycoursepractice.ui.bindAppSettings
-import com.example.mycoursepractice.ui.colorOf
-import com.example.mycoursepractice.ui.dp
-import com.example.mycoursepractice.ui.push
-import com.example.mycoursepractice.ui.show
+import com.example.mycoursepractice.data.*
+import com.example.mycoursepractice.ui.*
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** 收件箱 — a reminder list, not a second board. */
-class InboxFragment : Fragment() {
-
-    private lateinit var rootView: View
-    private var lastVersion = -1
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        rootView = inflater.inflate(R.layout.fragment_inbox, container, false)
-        return rootView
+class InboxFragment : Fragment(R.layout.fragment_inbox) {
+    override fun onViewCreated(view: View, state: Bundle?) {
+        bindAppSettings(view)
+        view.findViewById<TextView>(R.id.courseLabel).text = Workspace.courseLabel
+        view.findViewById<TextView>(R.id.unreadLabel).setOnClickListener { refresh() }
+        refresh()
     }
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        bindAppSettings(rootView)
-        bind()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (lastVersion != -1 && lastVersion != Demo.version) bind()
-        lastVersion = Demo.version
-    }
-
-    private fun bind() {
-        rootView.findViewById<TextView>(R.id.courseLabel).text = Demo.courseLabel
-        rootView.findViewById<TextView>(R.id.groupLabel).text = Demo.groupLabel
-
-        val pending = Demo.pendingForViewer().sortedBy { it.no }
-        val times = listOf("2 小时前", "昨天", "11-13")
-        val rows = rootView.findViewById<LinearLayout>(R.id.inboxRows)
-        rows.removeAllViews()
-
-        val views = mutableListOf<View>()
-        pending.forEachIndexed { index, item ->
-            val row = layoutInflater.inflate(R.layout.row_inbox, rows, false)
-            row.findViewById<TextView>(R.id.inboxKind).text = "待确认"
-            row.findViewById<TextView>(R.id.inboxKind).setTextColor(colorOf(R.color.accent))
-            row.findViewById<TextView>(R.id.inboxTitle).text =
-                String.format("%02d", item.no) + " " + item.title
-            row.findViewById<TextView>(R.id.inboxMeta).text = buildString {
-                append(Demo.nameOf(item.ownerId))
-                append(" 提交 · ")
-                append(item.points)
-                append(" 分 · ")
-                append(Demo.shareSummary(item))
+    private fun refresh() {
+        val pid = Workspace.current.id
+        val label = requireView().findViewById<TextView>(R.id.unreadLabel)
+        val list = requireView().findViewById<LinearLayout>(R.id.inboxRows)
+        label.text = "正在更新…"
+        remote(sync = true, failure = { label.text = "点此重试"; notice(it) }, call = {
+            list("/notifications").filter { it.str("projectId") == pid } to list("/projects/$pid/proposals")
+        }) { (events, proposals) ->
+            val p = Workspace.current
+            list.removeAllViews()
+            label.text = "${events.count { it.isNull("readAt") }} 未读 · 刷新"
+            val pending = proposals.count { it.str("status") == "pending" }
+            list.button("计划、异议和修正 · $pending 项未决", pending > 0) { push(PlanFragment()) }
+            for (task in p.pendingForViewer(Workspace.viewer)) {
+                list.button("待我验收 · ${task.title}") { push(ItemDetailFragment.newInstance(task.id)) }
             }
-            row.findViewById<TextView>(R.id.inboxTime).text =
-                times.getOrElse(index) { "11-12" }
-            row.setOnClickListener { push(ItemDetailFragment.newInstance(item.id)) }
-            rows.addView(row)
-            views.add(row)
-            if (index < pending.size - 1) rows.addView(divider())
+            requireView().findViewById<View>(R.id.emptyBox).show(events.isEmpty())
+            for (event in events) {
+                val key = event.str("subjectId")
+                val unread = event.isNull("readAt")
+                val card = list.card(event.str("message"), timestamp(event.getLong("createdAt")) + if (unread) " · 未读" else " · 已读")
+                val task = p.items.find { it.id == key || it.submissionId == key }
+                when (event.str("kind")) {
+                    "join", "member", "role" -> card.button("查看小组") { push(GroupOverviewFragment()) }
+                    "proposal", "decision" -> card.button("查看提案") { push(PlanFragment()) }
+                    "parse" -> card.button("查看材料") { push(EvidenceFragment.open(key)) }
+                    else -> if (task != null) card.button("查看工作项") { push(ItemDetailFragment.newInstance(task.id)) }
+                }
+                if (unread) card.button("标为已读") { button ->
+                    remote(button, call = { post("/notifications/${event.str("id")}/read") }) { refresh() }
+                }
+            }
         }
-
-        val plan = layoutInflater.inflate(R.layout.row_inbox, rows, false)
-        plan.findViewById<TextView>(R.id.inboxKind).text = "计划"
-        plan.findViewById<TextView>(R.id.inboxKind).setTextColor(colorOf(R.color.ochre))
-        plan.findViewById<TextView>(R.id.inboxTitle).text = "计划 v4 等你确认"
-        plan.findViewById<TextView>(R.id.inboxMeta).text = "4 项变更 · 总分 100 分不变"
-        plan.findViewById<TextView>(R.id.inboxTime).text = "11-13"
-        plan.setOnClickListener { push(PlanFragment()) }
-        if (pending.isNotEmpty()) rows.addView(divider())
-        rows.addView(plan)
-        views.add(plan)
-
-        rootView.findViewById<TextView>(R.id.unreadLabel).text = "${views.size} 条未读"
-        rootView.findViewById<View>(R.id.emptyBox).show(views.isEmpty())
-
-        if (views.isNotEmpty()) Motion.stagger(views, Motion.STAGGER_MS, 6f, 240L)
-    }
-
-    private fun divider(): View = View(requireContext()).apply {
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1f))
-        setBackgroundColor(colorOf(R.color.line))
     }
 }

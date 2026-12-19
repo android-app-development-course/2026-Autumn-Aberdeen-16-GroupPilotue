@@ -13,13 +13,12 @@ import java.util.Calendar
 class TaskOverviewFragment : Fragment() {
     companion object {
         fun newInstance() = TaskOverviewFragment().apply {
-            arguments = Bundle().apply { putString("origin", Demo.currentId) }
+            arguments = Bundle().apply { putString("origin", Workspace.currentId) }
         }
     }
     private lateinit var body: LinearLayout
     private lateinit var controls: LinearLayout
     private lateinit var dock: LinearLayout
-    private var request: UiRequest? = null
     private var entries = emptyList<TaskEntry>()
     private var mode = 0
     private var everyone = false
@@ -66,20 +65,18 @@ class TaskOverviewFragment : Fragment() {
         super.onResume()
         // Returning from a task restores the previous project rather than leaking its global facade.
         val origin = arguments?.getString("origin")
-        if (origin == null) Demo.closeProject() else Demo.openProject(origin)
+        if (origin == null) Workspace.closeProject() else Workspace.openProject(origin)
         load()
     }
     private fun load() {
-        request?.cancel()
-        body.removeAllViews(); body.addView(requireContext().label("正在读取任务…"))
-        request = UiServices.repository.tasks { result ->
-            if (view == null) return@tasks
-            result.onSuccess { entries = it; render() }.onFailure {
-                body.removeAllViews(); body.addView(requireContext().label(it.message ?: "加载失败"))
-                body.addView(requireContext().action("重试") { load() })
-            }
+        fun update() {
+            entries = Workspace.projects.filterNot { it.archived }.flatMap { p -> p.items.map { TaskEntry(p, it) } }
+            render()
         }
+        update()
+        syncPage { update() }
     }
+
     private fun weekStart(): Calendar = (anchor.clone() as Calendar).apply {
         add(Calendar.DAY_OF_MONTH, -((get(Calendar.DAY_OF_WEEK) + 5) % 7))
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -96,12 +93,12 @@ class TaskOverviewFragment : Fragment() {
     }
     private fun filtered(own: Boolean = false): List<TaskEntry> = entries.filter {
         (projectId == null || it.project.id == projectId) && inPeriod(it) &&
-            (if (own || !everyone) it.item.shareOf(Demo.VIEWER) > 0 || it.item.ownerId == Demo.VIEWER else true)
+            (if (own || !everyone) it.item.shareOf(Workspace.viewer) > 0 || it.item.ownerId == Workspace.viewer else true)
     }
     private fun ordered(rows: List<TaskEntry>): List<TaskEntry> = when (sort) {
         1 -> rows.sortedWith(compareBy({ it.project.name }, { it.item.title }))
         2 -> rows.sortedBy { it.item.stage.ordinal }
-        3 -> rows.sortedByDescending { TaskInsights.weight(it.item, Demo.VIEWER) }
+        3 -> rows.sortedByDescending { TaskInsights.weight(it.item, Workspace.viewer) }
         4 -> rows.sortedBy { it.item.title }
         else -> rows.sortedBy { TaskInsights.dueDate(it.item.due)?.timeInMillis ?: Long.MAX_VALUE }
     }
@@ -145,7 +142,7 @@ class TaskOverviewFragment : Fragment() {
         if (rows.isEmpty()) body.addView(ctx.label("当前范围暂无任务，可切换成员、项目或日期。", 14f, R.color.muted))
         if (mode == 1 || mode == 2) {
             val undated = entries.filter { (projectId == null || it.project.id == projectId) &&
-                (everyone || it.item.shareOf(Demo.VIEWER) > 0 || it.item.ownerId == Demo.VIEWER) && TaskInsights.dueDate(it.item.due) == null }
+                (everyone || it.item.shareOf(Workspace.viewer) > 0 || it.item.ownerId == Workspace.viewer) && TaskInsights.dueDate(it.item.due) == null }
             if (undated.isNotEmpty()) {
                 body.addView(ctx.label("未设置有效截止日期 · ${undated.size} 项", 16f))
                 undated.forEach { body.addView(taskCard(it)) }
@@ -182,11 +179,11 @@ class TaskOverviewFragment : Fragment() {
             addView(ctx.label("${entry.project.name}\n${item.stage.label} · DDL ${item.due.ifBlank { "未设置" }}", 11f, R.color.muted))
             if (!compact) {
                 metric("小任务", TaskInsights.progress(item), motion = metricMotion, motionKey = "task:${entry.project.id}:${item.id}")
-                metric("我的部分", TaskInsights.progress(item, Demo.VIEWER), motion = metricMotion, motionKey = "mine:${entry.project.id}:${item.id}")
+                metric("我的部分", TaskInsights.progress(item, Workspace.viewer), motion = metricMotion, motionKey = "mine:${entry.project.id}:${item.id}")
             }
             isClickable = true; isFocusable = true
             contentDescription = "${entry.project.name}，${item.title}，${item.stage.label}，截止 ${item.due}，查看详情"
-            setOnClickListener { Demo.openProject(entry.project.id); push(ItemDetailFragment.newInstance(item.id)) }
+            setOnClickListener { Workspace.openProject(entry.project.id); push(ItemDetailFragment.newInstance(item.id)) }
         }
     }
     private fun weekly(rows: List<TaskEntry>) {
@@ -265,7 +262,7 @@ class TaskOverviewFragment : Fragment() {
     private fun renderDock() {
         val ctx = requireContext()
         val mine = filtered(own = true)
-        val progress = TaskInsights.weightedProgress(mine, Demo.VIEWER)
+        val progress = TaskInsights.weightedProgress(mine, Workspace.viewer)
         dock.removeAllViews()
         dock.addView(ctx.action("${if (dockOpen) "▾" else "▴"} 我的工作量 · ${mine.size} 项 · ${progress?.let { pct1(it) } ?: "暂无分配"}") {
             dockOpen = !dockOpen; renderDock()
@@ -278,33 +275,32 @@ class TaskOverviewFragment : Fragment() {
             charts.metric(title, value, expected, metricMotion, "dock:${metricIndex++}")
         }
         charts.choices(listOf("完成情况", "项目分布", "截止分布"), chart) { chart = it; renderDock() }
-        val total = mine.sumOf { TaskInsights.weight(it.item, Demo.VIEWER) }
+        val total = mine.sumOf { TaskInsights.weight(it.item, Workspace.viewer) }
         when (chart) {
             0 -> {
-                chartMetric("我的细则实现", progress, TaskInsights.expected(mine, Demo.VIEWER))
+                chartMetric("我的细则实现", progress, TaskInsights.expected(mine, Workspace.viewer))
                 Stage.values().forEach { stage ->
-                    val weight = mine.filter { it.item.stage == stage }.sumOf { TaskInsights.weight(it.item, Demo.VIEWER) }
+                    val weight = mine.filter { it.item.stage == stage }.sumOf { TaskInsights.weight(it.item, Workspace.viewer) }
                     chartMetric("${stage.label} · ${n1(weight)} 分值", if (total > 0) weight / total * 100 else null)
                 }
             }
             1 -> mine.groupBy { it.project.id }.forEach { (_, group) ->
-                val weight = group.sumOf { TaskInsights.weight(it.item, Demo.VIEWER) }
+                val weight = group.sumOf { TaskInsights.weight(it.item, Workspace.viewer) }
                 chartMetric("${group.first().project.name} · ${n1(weight)} 分值", if (total > 0) weight / total * 100 else null)
             }
             else -> {
                 val open = mine.filter { it.item.stage != Stage.DONE }
-                val openWeight = open.sumOf { TaskInsights.weight(it.item, Demo.VIEWER) }
+                val openWeight = open.sumOf { TaskInsights.weight(it.item, Workspace.viewer) }
                 open.groupBy { TaskInsights.dueDate(it.item.due)?.let { d -> TaskInsights.key(d, if (mode == 1 || mode == 2) "MM-dd" else "yyyy-MM") } ?: "未定日期" }
                     .toSortedMap().forEach { (date, group) ->
-                        val weight = group.sumOf { TaskInsights.weight(it.item, Demo.VIEWER) }
+                        val weight = group.sumOf { TaskInsights.weight(it.item, Workspace.viewer) }
                         chartMetric("$date · ${n1(weight)} 分值", if (openWeight > 0) weight / openWeight * 100 else null)
                     }
                 if (open.isEmpty()) charts.addView(ctx.label("当前范围没有未完成任务", 13f))
             }
         }
-        charts.addView(ctx.label("演示数据 · 工作量＝任务分值×个人分摊。跟随项目与周/月范围；日历点选不改变月汇总。细则实现不等于已验收贡献。", 11f, R.color.muted))
+        charts.addView(ctx.label("工作量＝任务分值×个人分摊。跟随项目与周/月范围；日历点选不改变月汇总。细则实现不等于已验收贡献。", 11f, R.color.muted))
         dock.addView(ScrollView(ctx).apply { addView(charts) }, LinearLayout.LayoutParams(-1,
             (resources.displayMetrics.heightPixels * 0.25f).toInt().coerceAtMost(dp(190f))))
     }
-    override fun onDestroyView() { request?.cancel(); super.onDestroyView() }
 }

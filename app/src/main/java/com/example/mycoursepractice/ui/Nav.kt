@@ -49,7 +49,7 @@ fun Fragment.bindBackBar(root: View, label: String) {
 /** Tab 页 masthead 右上角的同一个入口；有返回箭头的页面顺带接上「回项目库」。 */
 fun Fragment.bindAppSettings(root: View) {
     root.findViewById<TextView>(R.id.groupLabel)?.apply {
-        text = com.example.mycoursepractice.data.Demo.groupLabel + " ›"
+        text = com.example.mycoursepractice.data.Workspace.groupLabel + " ›"
         minHeight = context.dp(48f)
         isFocusable = true
         contentDescription = "小组总览与成员管理"

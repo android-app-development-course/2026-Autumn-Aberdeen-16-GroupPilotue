@@ -83,7 +83,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
-            android:text="演示环境：设置只保存在这台设备上"
+            android:text="字号仅在当前设备生效"
             android:textColor="@color/ink_40" />
     </LinearLayout>
 

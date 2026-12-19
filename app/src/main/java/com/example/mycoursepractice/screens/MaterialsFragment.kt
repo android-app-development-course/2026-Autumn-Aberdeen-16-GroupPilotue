@@ -1,107 +1,72 @@
 package com.example.mycoursepractice.screens
 
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
+import android.widget.*
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
-import com.example.mycoursepractice.data.Demo
-import com.example.mycoursepractice.ui.Motion
-import com.example.mycoursepractice.ui.bindAppSettings
-import com.example.mycoursepractice.ui.colorOf
-import com.example.mycoursepractice.ui.push
-import com.example.mycoursepractice.ui.show
+import com.example.mycoursepractice.data.*
+import com.example.mycoursepractice.ui.*
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** 材料 — the parsed course documents that requirements are traced back to. */
-class MaterialsFragment : Fragment() {
+import androidx.activity.result.contract.ActivityResultContracts
 
-    private lateinit var rootView: View
+internal fun JSONObject.jobLabel() = when (str("status")) {
+    "completed" -> if (optJSONObject("metadata")?.flag("manualTranscript") == true) "音频已校验 · 可标注时间段" else "解析完成"
+    "failed" -> "解析失败 · " + str("error")
+    "running" -> "解析中 · ${optInt("progress")}%"
+    else -> "排队中"
+}
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        rootView = inflater.inflate(R.layout.fragment_materials, container, false)
-        return rootView
-    }
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        rootView.findViewById<TextView>(R.id.courseLabel).text = Demo.courseLabel
-        rootView.findViewById<TextView>(R.id.groupLabel).text = Demo.groupLabel
-        rootView.findViewById<TextView>(R.id.countLabel).text = "2 份文件 · 1 份已解析"
-        bindAppSettings(rootView)
-
-        buildParsed()
-        buildFailed()
-
-        rootView.findViewById<View>(R.id.addMaterial).setOnClickListener {
-            Toast.makeText(requireContext(), "演示环境：上传未接入", Toast.LENGTH_SHORT).show()
+class MaterialsFragment : Fragment(R.layout.fragment_materials) {
+    private val poll = Runnable { if (isResumed) load() }
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null || view == null) return@registerForActivityResult
+        val pid = Workspace.current.id
+        val add = requireView().findViewById<TextView>(R.id.addMaterial)
+        add.text = "正在上传…"
+        remote(add, failure = { add.text = "+ 添加材料"; notice(it) }, call = { upload(pid, uri) }) {
+            add.text = "+ 添加材料"
+            if (it.flag("duplicate")) notice("相同文件已存在")
+            load()
         }
     }
-
-    private fun buildParsed() {
-        val list = rootView.findViewById<LinearLayout>(R.id.materialRows)
-        val row = layoutInflater.inflate(R.layout.row_material, list, false)
-        row.findViewById<TextView>(R.id.materialKind).apply {
-            text = "PDF"
-            setTextColor(colorOf(R.color.accent))
+    override fun onViewCreated(view: View, state: Bundle?) {
+        bindAppSettings(view)
+        view.findViewById<TextView>(R.id.courseLabel).text = Workspace.courseLabel
+        view.findViewById<View>(R.id.addMaterial).apply {
+            show(!Workspace.current.archived)
+            setOnClickListener { picker.launch(arrayOf("*/*")) }
         }
-        row.findViewById<TextView>(R.id.materialName).text = "项目简介.pdf"
-        row.findViewById<TextView>(R.id.materialMeta).text = "12 页 · 11-02 上传 · 解析出 4 条要求"
-        row.findViewById<TextView>(R.id.materialStatus).apply {
-            text = "已解析"
-            setTextColor(colorOf(R.color.accent))
-        }
-        row.findViewById<View>(R.id.materialRow).setOnClickListener {
-            push(RequirementFragment())
-        }
-        list.addView(row)
-        list.addView(divider())
-        Motion.rise(row, 0L, 6f, 240L)
     }
+    override fun onResume() { super.onResume(); load() }
+    override fun onPause() { view?.removeCallbacks(poll); super.onPause() }
 
-    private fun buildFailed() {
-        val list = rootView.findViewById<LinearLayout>(R.id.materialRows)
-        val row = layoutInflater.inflate(R.layout.row_material, list, false)
-        row.findViewById<TextView>(R.id.materialKind).apply {
-            text = "DOCX"
-            setTextColor(colorOf(R.color.ochre))
+    private fun load() {
+        val root = requireView()
+        root.removeCallbacks(poll)
+        val rows = root.findViewById<LinearLayout>(R.id.materialRows)
+        val count = root.findViewById<TextView>(R.id.countLabel)
+        val pid = Workspace.current.id
+        count.setOnClickListener { load() }
+        remote(failure = { count.text = "点此重试"; notice(it) }, call = { list("/projects/$pid/materials") }) { files ->
+            rows.removeAllViews()
+            val latest = files.distinctBy { it.str("seriesId") }
+            count.text = "${latest.size} 份 · 刷新"
+            if (files.isEmpty()) rows.addView(requireContext().label("暂无材料，可上传文档、截图、文字或 5 分钟内的音频。"))
+            for (file in latest) {
+                val job = file.getJSONObject("job")
+                val card = rows.card(file.str("name"), "v${file.optInt("version")} · ${Workspace.nameOf(file.str("userId"))} · ${job.jobLabel()}")
+                if (job.str("status") == "running") card.addView(ProgressBar(requireContext(), null, android.R.attr.progressBarStyleHorizontal).apply {
+                    progress = job.optInt("progress")
+                })
+                card.button("查看证据与版本 ›") { push(EvidenceFragment.open(file.str("id"))) }
+            }
+            if (isResumed && files.any { it.getJSONObject("job").str("status") in listOf("queued", "running") }) {
+                root.removeCallbacks(poll)
+                root.postDelayed(poll, 1800)
+            }
         }
-        row.findViewById<TextView>(R.id.materialName).text = "小组计划.docx"
-        row.findViewById<TextView>(R.id.materialMeta).text = "11-13 上传 · 9 页 · 未提取到文字层"
-        row.findViewById<TextView>(R.id.materialStatus).apply {
-            text = "解析失败"
-            setTextColor(colorOf(R.color.ochre))
-        }
-        row.findViewById<ImageView>(R.id.materialChevron).show(false)
-
-        val error = row.findViewById<View>(R.id.materialError)
-        row.findViewById<View>(R.id.materialRow).setOnClickListener {
-            error.show(error.visibility != View.VISIBLE)
-            if (error.visibility == View.VISIBLE) Motion.rise(error, 0L, 6f, 220L)
-        }
-
-        val retry = row.findViewById<TextView>(R.id.materialRetry)
-        retry.setOnClickListener {
-            retry.text = "重试中…"
-            retry.postDelayed({
-                if (!isAdded) return@postDelayed
-                retry.text = "仍然失败 · 请转成 PDF"
-            }, 1100)
-        }
-
-        list.addView(row)
-        Motion.rise(row, 60L, 6f, 240L)
-    }
-
-    private fun divider(): View = View(requireContext()).apply {
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-        setBackgroundColor(colorOf(R.color.line))
     }
 }

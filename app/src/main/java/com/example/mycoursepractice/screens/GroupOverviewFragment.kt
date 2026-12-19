@@ -1,101 +1,87 @@
 package com.example.mycoursepractice.screens
 
 import android.os.Bundle
-import android.view.*
+import android.view.View
 import android.widget.*
-import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
 import com.example.mycoursepractice.data.*
 import com.example.mycoursepractice.ui.*
+import org.json.JSONArray
+import org.json.JSONObject
 
-class GroupOverviewFragment : Fragment() {
-    private lateinit var content: LinearLayout
-    private var request: UiRequest? = null
-    private val project get() = Demo.projects.first { it.id == requireArguments().getString("project") }
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (arguments == null) arguments = Bundle().apply { putString("project", Demo.current.id) }
-    }
-    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
-        val shell = requireContext().column().apply { setBackgroundColor(colorOf(R.color.paper)) }
-        shell.addView(inflater.inflate(R.layout.view_back_bar, shell, false))
-        content = requireContext().column(20)
-        shell.addView(ScrollView(requireContext()).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        return shell
-    }
-    override fun onViewCreated(view: View, state: Bundle?) { bindBackBar(view, "小组总览"); load() }
-    private fun load() {
-        content.removeAllViews()
-        content.addView(requireContext().label("正在读取小组…"))
-        request = UiServices.repository.group(project.id) { result ->
-            if (view == null) return@group
-            result.onSuccess { render(it) }.onFailure {
-                content.removeAllViews()
-                content.addView(requireContext().label(it.message ?: "读取失败"))
-                content.addView(requireContext().action("重试") { load() })
-            }
-        }
-    }
-    private fun render(people: List<GroupPerson>) {
+import android.content.ClipData
+import android.content.ClipboardManager
+
+class GroupOverviewFragment : LedgerPage("小组总览") {
+    override fun render() {
+        val p = Workspace.current
+        val path = "/projects/${p.id}"
         val ctx = requireContext()
-        content.removeAllViews()
-        content.addView(ctx.label(project.groupLabel, 26f))
-        content.addView(ctx.label("${project.name} · ${people.size} 位成员", 13f, R.color.muted))
-        val me = people.firstOrNull { it.member.id == Demo.VIEWER }?.permission
-        val manages = me in listOf(GroupPermission.OWNER, GroupPermission.ADMIN) && !project.archived
-        content.addView(ctx.label("组长：成员与权限管理；管理员：邀请、请离普通成员；成员：查看与协作。", 12f, R.color.muted))
-        content.metric("项目细则实现", TaskInsights.weightedProgress(project.items.map { TaskEntry(project, it) }))
-        people.forEach { person ->
-            val card = ctx.column(14).apply {
-                rounded(R.color.sheet)
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10f) }
-            }
-            val member = person.member
-            card.addView(ctx.label("${member.name}${if (member.id == Demo.VIEWER) "（我）" else ""} · ${person.permission.label}", 16f))
-            card.addView(ctx.label("参与 ${project.shareItemsOf(member.id).size} 项任务 · 已确认 ${n1(project.scoreOf(member.id))} 分", 12f, R.color.muted))
-            if (manages && member.id != Demo.VIEWER && person.permission != GroupPermission.OWNER) {
-                if (me == GroupPermission.OWNER) card.addView(ctx.action("权限管理") {
-                    AlertDialog.Builder(ctx).setTitle("${member.name}的权限")
-                        .setItems(arrayOf("管理员 · 可邀请及请离普通成员", "成员 · 查看和协作")) { _, index ->
-                            request = UiServices.repository.permission(project.id, member.id,
-                                if (index == 0) GroupPermission.ADMIN else GroupPermission.MEMBER, ::finishAction)
-                        }.setNegativeButton("取消", null).show()
-                })
-                if (me == GroupPermission.OWNER || person.permission == GroupPermission.MEMBER) card.addView(ctx.action("请离小组") {
-                    AlertDialog.Builder(ctx).setTitle("请离 ${member.name}？")
-                        .setMessage("保留历史成果与贡献记录。若有未完成任务，需先在任务编辑中完成转交。")
-                        .setNegativeButton("取消", null).setPositiveButton("确认请离") { _, _ ->
-                            request = UiServices.repository.remove(project.id, member.id, ::finishAction)
-                        }.show()
-                })
-            }
-            content.addView(card)
-        }
-        if (manages) {
-            content.addView(ctx.action("＋ 邀请成员", true) {
-                val field = EditText(ctx).apply { hint = "账号或邮箱"; isSingleLine = true; setPadding(dp(24f), dp(16f), dp(24f), dp(16f)) }
-                val dialog = AlertDialog.Builder(ctx).setTitle("邀请加入 ${project.groupLabel}").setView(field)
-                    .setNegativeButton("取消", null).setPositiveButton("创建邀请", null).create()
-                dialog.setOnShowListener {
-                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                        request = UiServices.repository.invite(project.id, field.text.toString()) { result ->
-                            if (view != null) result.onSuccess { dialog.dismiss(); load() }
-                                .onFailure { field.error = it.message ?: "邀请失败" }
-                        }
+        heading(p.groupLabel, "${p.name} · ${p.members.size} 人 · ${p.planVersion}")
+        body.metric("项目细则实现", TaskInsights.weightedProgress(p.items.map { TaskEntry(p, it) }))
+        body.button("刷新成员与申请") { syncPage { render() } }
+        val controls = ctx.column()
+        body.addView(controls)
+        if (p.manager && !p.archived) {
+            controls.button("邀请成员", true) { button ->
+                form("定向邀请", listOf("对方登录账号" to "")) { values ->
+                    remote(button, call = { post("$path/invitations", obj("account" to values.first())) }) {
+                        notice("已发送站内邀请")
+                        render()
                     }
                 }
-                dialog.show()
-            })
-            val pending = UiServices.repository.invites(project.id)
-            content.addView(ctx.label("待加入邀请 · ${pending.size}", 16f))
-            pending.forEach { content.addView(ctx.label("${it.account} · ${it.permission.label} · 等待接受", 13f)) }
-            content.addView(ctx.label("演示邀请仅保存在本机，尚未发送。", 11f, R.color.muted))
-        } else content.addView(ctx.label("当前为查看权限，请联系组长邀请成员或调整权限。", 13f, R.color.muted))
+            }
+            controls.button("生成通用邀请码") { button ->
+                remote(button, call = { post("$path/invitations", obj("maxUses" to 10)) }) {
+                    notice("邀请码 72 小时内有效，最多使用 10 次")
+                    render()
+                }
+            }
+            remote(call = { list("$path/joins") to list("$path/invitations") }) { (joins, invites) ->
+                if (controls.parent == null) return@remote
+                joins.filter { it.str("status") == "pending" }.forEach { row ->
+                    val card = controls.card("入组申请 · ${row.str("displayName")}", row.str("account"))
+                    for (approve in listOf(true, false)) card.button(if (approve) "批准" else "拒绝") { button ->
+                        remote(button, true, call = { post("/joins/${row.str("id")}/decision", obj("approve" to approve)) }) { render() }
+                    }
+                }
+                invites.filter { !it.flag("revoked") && it.optInt("uses") < it.optInt("maxUses") &&
+                    it.optLong("expiresAt") > System.currentTimeMillis() }.forEach { row ->
+                    val code = row.str("code")
+                    val card = controls.card(if (row.isNull("targetId")) "通用邀请码" else "定向邀请 · ${row.str("account")}",
+                        "$code · 到期 ${timestamp(row.getLong("expiresAt"))}")
+                    card.button("复制邀请码") {
+                        ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("邀请码", code))
+                        notice("已复制")
+                    }
+                    card.button("撤回邀请") { button ->
+                        remote(button, call = { delete("/invitations/${row.str("id")}") }) { render() }
+                    }
+                }
+            }
+        }
+        p.members.forEach { member ->
+            val card = body.card("${member.name} · ${member.roleName}",
+                listOf(member.account, member.skills, member.availability).filter { it.isNotBlank() }.joinToString(" · "))
+            if (p.archived || member.id == Workspace.viewer || !p.manager || member.role == "owner") return@forEach
+            val endpoint = "$path/members/${member.id}"
+            if (p.role == Role.CREATOR) {
+                val promote = member.role == "member"
+                card.button(if (promote) "设为管理员" else "改为普通成员") { button ->
+                    val change = obj("role" to if (promote) "admin" else "member")
+                    confirm("更改权限", member.name) {
+                        remote(button, true, call = { patch(endpoint, change) }) { render() }
+                    }
+                }
+            }
+            if (p.role == Role.CREATOR || member.role == "member") {
+                card.button("请离小组") { button ->
+                    confirm("请离 ${member.name}？", "已确认贡献会保留，未完成的工作需先交接。") {
+                        remote(button, true, call = { delete(endpoint) }) { render() }
+                    }
+                }
+            }
+        }
     }
-    private fun finishAction(result: Result<Unit>) {
-        if (view == null) return
-        result.onSuccess { load() }.onFailure { Toast.makeText(requireContext(), it.message ?: "操作失败", Toast.LENGTH_LONG).show() }
-    }
-    override fun onDestroyView() { request?.cancel(); super.onDestroyView() }
 }

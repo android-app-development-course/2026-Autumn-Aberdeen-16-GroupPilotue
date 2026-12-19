@@ -14,7 +14,7 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
-import com.example.mycoursepractice.data.Profile
+import com.example.mycoursepractice.data.UiRepository
 
 /**
  * 修改密码：从「个人信息」页的按钮弹出的底部面板。
@@ -30,7 +30,6 @@ object PasswordSheet {
         val root = LayoutInflater.from(ctx).inflate(R.layout.dialog_password, null)
 
         val oldPass = root.findViewById<EditText>(R.id.oldPass)
-        var request: com.example.mycoursepractice.data.UiRequest? = null
         val newPass = root.findViewById<EditText>(R.id.newPass)
         val repeatPass = root.findViewById<EditText>(R.id.repeatPass)
         val warn = root.findViewById<TextView>(R.id.passWarn)
@@ -69,19 +68,19 @@ object PasswordSheet {
             val p1 = newPass.text.toString()
             val p2 = repeatPass.text.toString()
             when {
-                p1.length < 6 -> return@setOnClickListener fail("密码至少 6 位", newPass)
+                p1.length !in 8..128 -> return@setOnClickListener fail("密码为 8 到 128 位", newPass)
                 p1 != p2 -> return@setOnClickListener fail("两次输入的密码不一样", repeatPass)
             }
             val save = root.findViewById<View>(R.id.saveBtn)
             save.isEnabled = false
-            request = com.example.mycoursepractice.data.UiServices.repository.changePassword(ctx, oldPass.text.toString(), p1) { result ->
+            UiRepository.changePassword(oldPass.text.toString(), p1) { result ->
+                if (!dialog.isShowing || host.view == null) return@changePassword
                 save.isEnabled = true
                 result.onSuccess { dialog.dismiss(); onSaved() }
                     .onFailure { fail(it.message ?: "修改失败，请重试", oldPass) }
             }
         }
 
-        dialog.setOnDismissListener { request?.cancel() }
         dialog.show()
 
         root.translationY = ctx.dp(24f).toFloat()

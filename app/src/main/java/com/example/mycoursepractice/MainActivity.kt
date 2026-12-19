@@ -19,7 +19,8 @@ import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import com.example.mycoursepractice.data.AppSettings
-import com.example.mycoursepractice.data.Demo
+import com.example.mycoursepractice.data.*
+import com.example.mycoursepractice.ui.*
 import com.example.mycoursepractice.data.Profile
 import com.example.mycoursepractice.data.Session
 import com.example.mycoursepractice.screens.BoardFragment
@@ -58,14 +59,17 @@ class MainActivity : AppCompatActivity(), TabHost {
      */
     override fun attachBaseContext(newBase: Context) {
         AppSettings.load(newBase)
-        Profile.load(newBase)
+
         val config = Configuration(newBase.resources.configuration)
         config.fontScale = AppSettings.fontScale
         super.attachBaseContext(newBase.createConfigurationContext(config))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        val restored = savedInstanceState?.takeIf { Workspace.ready && !Workspace.selectionLost }
+        super.onCreate(restored)
+        UiRepository.init(this)
+        UiRepository.resetNavigation = { if (!isDestroyed && !isFinishing) recreate() }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
 
@@ -93,23 +97,15 @@ class MainActivity : AppCompatActivity(), TabHost {
             insets
         }
 
-        if (savedInstanceState == null) {
-            val loggedIn = Session.isLoggedIn(this)
-            mode = if (loggedIn) Mode.LIBRARY else Mode.LOGIN
-            val first: Fragment = if (loggedIn) LibraryFragment() else LoginFragment()
-            supportFragmentManager.beginTransaction()
-                .replace(R.id.container, first)
-                .commit()
+        if (restored == null) {
+            Workspace.closeProject()
+            mode = if (Workspace.ready) Mode.LIBRARY else Mode.LOGIN
+            val first: Fragment = if (Workspace.ready) LibraryFragment() else LoginFragment()
+            supportFragmentManager.beginTransaction().replace(R.id.container, first).commit()
         } else {
-            if (!Session.isLoggedIn(this)) {
-                // 退出登录后 recreate() 会走到这里：状态里还留着项目库，必须换回登录页
-                mode = Mode.LOGIN
-                supportFragmentManager.beginTransaction()
-                    .replace(R.id.container, LoginFragment())
-                    .commit()
-            } else {
-                mode = if (Demo.currentId != null) Mode.PROJECT else Mode.LIBRARY
-            }
+            mode = Mode.valueOf(restored.getString("gp.mode") ?: Mode.LIBRARY.name)
+            currentTab = restored.getInt("gp.tab")
+            paintTabs()
         }
 
         supportFragmentManager.addOnBackStackChangedListener { updateChrome() }
@@ -126,6 +122,17 @@ class MainActivity : AppCompatActivity(), TabHost {
         }
 
         updateChrome()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("gp.mode", mode.name)
+        outState.putInt("gp.tab", currentTab)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroy() {
+        UiRepository.resetNavigation = null
+        super.onDestroy()
     }
 
     // ── Tabs ────────────────────────────────────────────────────────────
@@ -205,6 +212,7 @@ class MainActivity : AppCompatActivity(), TabHost {
 
     /** 登录成功：落回账号层，清掉返回栈，不能按返回退回登录页。 */
     fun onLoggedIn() {
+        Workspace.closeProject()
         mode = Mode.LIBRARY
         currentTab = 0
         tabsVisible = false
@@ -218,8 +226,8 @@ class MainActivity : AppCompatActivity(), TabHost {
     }
 
     private fun showLibrary() {
-        if (mode == Mode.LIBRARY) return
-        Demo.closeProject()
+        if (mode == Mode.LIBRARY) return onLoggedIn()
+        Workspace.closeProject()
         mode = Mode.LIBRARY
         currentTab = 0
         tabsVisible = true
@@ -232,7 +240,7 @@ class MainActivity : AppCompatActivity(), TabHost {
     }
 
     override fun openProject(projectId: String) {
-        Demo.openProject(projectId)
+        Workspace.openProject(projectId)
         mode = Mode.PROJECT
         currentTab = 0
         tabsVisible = true

@@ -1,113 +1,88 @@
 package com.example.mycoursepractice.data
 
-import java.util.Locale
-import kotlin.math.roundToInt
+import org.json.JSONObject
+import java.math.BigDecimal
 
-data class Course(val id: String, val code: String, val name: String, val term: String) {
-    val label: String get() = "$code · $name"
+data class Course(val id: String, val code: String, val name: String, val term: String, val ownerId: String) {
+    val label get() = "$code · $name"
 }
+enum class Role { CREATOR, ADMIN, MEMBER }
+fun decimal(n: Double): String = BigDecimal.valueOf(n).stripTrailingZeros().toPlainString()
 
-enum class Role(val label: String) { CREATOR("创建者"), MEMBER("成员") }
-
-/** 一条「等你加入」的邀请：带着一个尚未进入当前账号的 Project。 */
-data class Invitation(
-    val id: String,
-    val code: String,
-    val inviterName: String,
-    val sentAt: String,
-    val memberCount: Int,
-    val project: Project
-)
-
-sealed class JoinResult {
-    data class Ok(val project: Project) : JoinResult()
-    object NotFound : JoinResult()
-    object Expired : JoinResult()
-    data class AlreadyIn(val name: String) : JoinResult()
-}
-
-/**
- * 一个小组作业项目 = 一门课下的一次分组作业。
- * 所有计分都在这里做，Demo 只是「当前项目」的门面。
- */
 class Project(
-    val id: String,
-    val courseId: String,
-    var name: String,
-    var groupLabel: String,
-    var planVersion: String,
-    var role: Role,
-    val members: MutableList<Member>,
-    val items: MutableList<WorkItem>,
-    var totalPoints: Double = 100.0,
-    var archived: Boolean = false,
-    var lastActivity: String = "今天",
-    var inviteCode: String = "",
-    var requireApproval: Boolean = false
+    val id: String, val courseId: String, val name: String, val groupLabel: String,
+    val number: Int, val role: Role, val people: List<Member>, val items: List<WorkItem>,
+    val totalPoints: Int, val archived: Boolean, val requireApproval: Boolean, val total: Double
 ) {
-    val formerMembers: MutableList<Member> = mutableListOf()
-    fun member(id: String): Member = (members + formerMembers).first { it.id == id }
+    val members get() = people.filter { it.role != "former" }
+    val planVersion get() = "v$number"
+    val manager get() = role != Role.MEMBER
+    fun member(id: String) = people.first { it.id == id }
+    fun nameOf(id: String?) = people.find { it.id == id }?.name ?: "—"
+    fun pendingForViewer(viewer: String) = items.filter { it.stage == Stage.PENDING && it.submitterId != viewer }
+}
 
-    fun nameOf(id: String?): String = id?.let { member(it).name } ?: "—"
+data class Snapshot(val account: Account, val courses: List<Course>, val projects: List<Project>,
+                    val invitations: List<JSONObject>, val joins: List<JSONObject>, val fetched: String)
 
-    fun item(id: String): WorkItem = items.first { it.id == id }
-
-    fun scoreOf(memberId: String): Double = items.sumOf { it.scoreOf(memberId) }
-
-    fun total(): Double = items.sumOf { it.confirmedPoints }
-
-    fun ratioOf(memberId: String): Double {
-        val sum = total()
-        return if (sum <= 0.0) 0.0 else scoreOf(memberId) / sum * 100.0
+/** Replace the complete server snapshot on the main thread. Selection is UI state only. */
+object Workspace {
+    private var data: Snapshot? = null
+    val ready get() = data != null
+    val snapshot get() = checkNotNull(data)
+    var currentId: String? = null
+        private set
+    var version = 0
+        private set
+    var selectionLost = false
+        private set
+    fun publish(value: Snapshot?) {
+        if (value?.account?.id != data?.account?.id) currentId = null
+        if (currentId != null && value?.projects?.none { it.id == currentId } == true) {
+            currentId = null
+            selectionLost = true
+        }
+        data = value
+        version++
     }
-
-    fun itemsOf(stage: Stage): List<WorkItem> = items.filter { it.stage == stage }
-
-    fun pendingForViewer(viewer: String): List<WorkItem> =
-        items.filter { it.stage == Stage.PENDING && it.ownerId != viewer }
-
-    fun confirmedCount(): Int = items.count { it.accepted > 0 }
-
-    fun fullyConfirmedCount(): Int = items.count { it.accepted >= 100 }
-
-    fun pendingCount(): Int = items.count { it.stage == Stage.PENDING }
-
-    fun openCount(): Int = items.count { it.stage == Stage.PENDING || it.stage == Stage.DOING }
-
-    fun shareSummary(item: WorkItem): String {
-        if (item.shares.size <= 1) return "独担"
-        return "分摊 " + item.shares.values
-            .sortedDescending()
-            .joinToString("/") { (it * 100).roundToInt().toString() }
+    val viewer get() = snapshot.account.id
+    val projects get() = snapshot.projects
+    val courses get() = snapshot.courses
+    val current get() = projects.first { it.id == currentId }
+    val courseLabel get() = courses.firstOrNull { it.id == current.courseId }?.label.orEmpty()
+    val groupLabel get() = current.groupLabel
+    val projectName get() = current.name
+    val planLabel get() = "计划 ${current.planVersion}"
+    val members get() = current.members
+    val items get() = current.items
+    fun openProject(id: String) { currentId = id }
+    fun closeProject() { currentId = null; selectionLost = false }
+    fun item(id: String) = items.first { it.id == id }
+    fun member(id: String) = current.member(id)
+    fun nameOf(id: String?) = current.nameOf(id)
+    fun allocatedPoints() = items.sumOf { it.points }
+    fun canEdit(item: WorkItem) = !current.archived && (current.manager || item.assigned)
+    fun locked(item: WorkItem) = item.stage == Stage.DONE || item.stage == Stage.PENDING || item.status == "disputed"
+    fun itemsOf(stage: Stage) = items.filter { it.stage == stage }
+    fun pendingForViewer() = current.pendingForViewer(viewer)
+    fun confirmedCount() = items.count { it.status == "confirmed" }
+    fun pendingCount() = items.count { it.stage == Stage.PENDING }
+    fun shareItemsOf(user: String) = items.filter { it.shareOf(user) > 0 }
+    fun shareSummary(item: WorkItem) = if (item.shares.size == 1) "独担" else
+        "分摊 " + item.shares.values.sortedDescending().joinToString("/") { decimal(kotlin.math.round(it * 10000) / 100) }
+    fun formula(item: WorkItem, user: String): String {
+        val share = decimal(kotlin.math.round(item.shareOf(user) * 10000) / 100)
+        return when (item.status) {
+            "disputed" -> "争议中 · 暂不计分"
+            "confirmed" -> "${item.points} × ${item.accepted}% × $share% = ${decimal(item.scoreOf(user))}"
+            else -> "尚未验收 · 暂不计分"
+        }
     }
-
-    fun formula(item: WorkItem, memberId: String): String {
-        val share = item.shareOf(memberId)
-        val score = item.scoreOf(memberId)
-        return String.format(
-            Locale.US, "%.1f × %d%% × %d%% = %.1f",
-            item.points.toDouble(), item.accepted, (share * 100).roundToInt(), score
-        )
-    }
-
-    fun confirmerFor(item: WorkItem, viewer: String): String =
-        members.filter { it.id != item.ownerId }
-            .maxByOrNull { item.shareOf(it.id) }?.id
-            ?: viewer
-
-    fun unconfirmedCount(): Int = items.count { it.accepted < 100 }
-
-    fun shareItemsOf(memberId: String): List<WorkItem> = items.filter { it.shareOf(memberId) > 0.0 }
-
-    fun shareOfTotal(): Double = items.sumOf { it.points.toDouble() }
-
-    fun confirmedShareOfTotal(): Double {
-        val all = shareOfTotal()
-        return if (all <= 0.0) 0.0 else total() / all * 100.0
-    }
-
-    /** 我的待办：待我确认 + 我提交但没确认的。 */
-    fun waitingOnMe(viewer: String): Int = items.count { it.stage == Stage.PENDING && it.ownerId == viewer }
-
-    fun confirmedPointsOfViewer(viewer: String): Double = scoreOf(viewer)
+    fun total() = current.total
+    fun scoreOf(id: String) = member(id).score
+    fun ratioOf(id: String) = member(id).percent ?: 0.0
+    fun shareOfTotal() = allocatedPoints()
+    fun confirmedShareOfTotal() = if (allocatedPoints() == 0) 0.0 else total() * 100 / allocatedPoints()
+    val SNAPSHOT get() = snapshot.fetched
+    const val RULE = "基础分 × 已验收比例 × 实际分摊比例"
 }

@@ -1,87 +1,108 @@
 package com.example.mycoursepractice.screens
 
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.widget.*
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
-import com.example.mycoursepractice.ui.Motion
-import com.example.mycoursepractice.ui.bindBackBar
-import com.example.mycoursepractice.ui.colorOf
-import com.example.mycoursepractice.ui.show
+import com.example.mycoursepractice.data.*
+import com.example.mycoursepractice.ui.*
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** 计划确认 — v4 preview: what changes, who carries it, then one stamp. */
-class PlanFragment : Fragment() {
-
-    private class Change(val mark: String, val text: String, val meta: String, val warn: Boolean)
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View = inflater.inflate(R.layout.fragment_plan, container, false)
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        bindBackBar(view, "计划确认")
-        view.findViewById<TextView>(R.id.kicker).text = "计划 v4 · 由 何嘉俊 发起"
-        view.findViewById<TextView>(R.id.titleText).text = "本周计划调整"
-        view.findViewById<TextView>(R.id.metaText).text =
-            "4 项变更 · 11-13 20:14 提交 · 总分 100 分不变"
-
-        val changes = listOf(
-            Change("+", "新增「可用性测试与分析」", "8 分 · 陈实 60 / 李文豪 40", false),
-            Change("~", "「汇报 PPT」6 分 → 8 分", "何嘉俊 100 · 答辩前多一轮合稿", false),
-            Change("~", "「演示视频剪辑」6 分 → 4 分", "陈实 100 · 改为录屏，剪辑量减少", false),
-            Change("−", "移除「数据回收与复盘」8 分", "并入可用性测试，不再单独计分", true)
-        )
-
-        val diffRows = view.findViewById<LinearLayout>(R.id.diffRows)
-        val views = mutableListOf<View>()
-        changes.forEach { change ->
-            val row = layoutInflater.inflate(R.layout.row_diff, diffRows, false)
-            row.findViewById<TextView>(R.id.diffMark).apply {
-                text = change.mark
-                setTextColor(colorOf(if (change.warn) R.color.ochre else R.color.accent))
+class PlanFragment : LedgerPage("计划与审批") {
+    override fun render() {
+        val p = Workspace.current
+        val path = "/projects/${p.id}"
+        heading("计划与审批", "${p.name} · ${p.planVersion} · 相关成员全部确认后生效")
+        body.button("刷新记录") { syncPage { render() } }
+        remote(call = { list("$path/proposals") to list("$path/plans") }) { (rows, versions) ->
+            if (rows.isEmpty()) body.addView(requireContext().label("暂无提案"))
+            for (row in rows.sortedBy { it.str("status") != "pending" }) proposal(p, row)
+            body.addView(requireContext().label("计划版本", 18f).serif())
+            for (plan in versions) {
+                val tasks = plan.rows("snapshot")
+                val card = body.card("v${plan.getInt("version")} · ${tasks.size} 项 · ${tasks.sumOf { it.optInt("points") }} 分",
+                    timestamp(plan.getLong("createdAt")) + " · " + p.nameOf(plan.str("actorId")))
+                val full = requireContext().label(tasks.joinToString("\n") { row ->
+                    row.str("title") + " · " + p.nameOf(row.str("ownerId")) + " · " +
+                        row.optInt("points") + " 分\n" + display(p, "shares", row.optJSONObject("shares"))
+                }, 13f).apply { show(false) }
+                card.button("展开 / 收起版本") { full.show(full.visibility != View.VISIBLE) }
+                card.addView(full)
             }
-            row.findViewById<TextView>(R.id.diffText).text = change.text
-            row.findViewById<TextView>(R.id.diffMeta).text = change.meta
-            diffRows.addView(row)
-            views.add(row)
         }
+    }
 
-        val shareRows = view.findViewById<LinearLayout>(R.id.shareRows)
-        listOf(
-            Triple("8 分", "可用性测试与分析", "陈实 60 · 李文豪 40"),
-            Triple("8 分", "汇报 PPT", "何嘉俊 100"),
-            Triple("4 分", "演示视频剪辑", "陈实 100")
-        ).forEach { (points, name, shares) ->
-            val row = layoutInflater.inflate(R.layout.row_req, shareRows, false)
-            row.findViewById<TextView>(R.id.reqLabel).text = points
-            row.findViewById<TextView>(R.id.reqValue).text = "$name · $shares"
-            shareRows.addView(row)
-            views.add(row)
+    private fun display(p: Project, key: String, value: Any?): String {
+        if (value == null || value == JSONObject.NULL || value == "") return "未设置"
+        return when {
+            key == "ownerId" -> p.nameOf(value.toString())
+            key == "dueAt" && value is Number -> timestamp(value.toLong())
+            key == "shares" && value is JSONObject -> value.keys().asSequence().joinToString("、") {
+                p.nameOf(it) + " " + value.getDouble(it) + "%"
+            }
+            key == "dependencies" && value is JSONArray -> (0 until value.length()).joinToString("、") { i ->
+                p.items.find { it.id == value.optString(i) }?.title ?: "历史工作项"
+            }.ifEmpty { "无" }
+            else -> value.toString()
         }
+    }
 
-        val cta = view.findViewById<TextView>(R.id.cta)
-        val stamp = view.findViewById<TextView>(R.id.trailingStamp)
-        val note = view.findViewById<TextView>(R.id.footerNote)
-        var confirmed = false
+    private fun delta(p: Project, old: JSONObject, patch: JSONObject): String {
+        val fields = mapOf("title" to "标题", "ownerId" to "负责人", "points" to "基础分", "criteria" to "验收标准",
+            "shares" to "分摊", "dueAt" to "截止", "delivery" to "交付形式", "location" to "位置",
+            "description" to "说明", "dependencies" to "依赖", "accepted" to "验收比例（%）")
+        val changes = patch.keys().asSequence().mapNotNull { key ->
+            val a = display(p, key, old.opt(key))
+            val b = display(p, key, patch.opt(key))
+            if (a == b) null else "${fields[key] ?: key} · $a → $b"
+        }.joinToString("\n")
+        return old.str("title") + "\n" + changes
+    }
 
-        cta.setOnClickListener {
-            if (confirmed) return@setOnClickListener
-            confirmed = true
-            cta.text = "已确认 · 计划生效"
-            cta.isEnabled = false
-            cta.alpha = 0.55f
-            stamp.text = "已确认"
-            stamp.show(true)
-            Motion.stamp(stamp)
-            note.text = "计划 v4 已生效 · 已完成的确认不会被改写"
+    private fun proposal(p: Project, row: JSONObject) {
+        val kind = row.str("kind")
+        val (api, title) = when (kind) {
+            "plan" -> "plan-proposals" to "计划调整"
+            "offline" -> "contribution-claims" to "线下贡献"
+            "dispute" -> "disputes" to "异议"
+            else -> "corrections" to "修正"
         }
-
-        Motion.stagger(views, Motion.STAGGER_MS, 6f, 240L)
+        val state = mapOf("approved" to "已同意", "rejected" to "已拒绝", "cancelled" to "已撤回", "pending" to "未决")
+        val status = row.str("status")
+        val card = body.card("$title · ${state[status]}", "${p.nameOf(row.str("authorId"))} · ${row.str("reason")}")
+        val diff = if (kind == "plan") {
+            val old = row.rows("before")
+            row.rows("changes").joinToString("\n") { change ->
+                val original = old.first { it.str("id") == change.str("itemId") }
+                when {
+                    change.has("patch") -> delta(p, original, change.getJSONObject("patch"))
+                    change.has("split") -> "拆分 " + original.str("title") + " 为\n" + change.rows("split").joinToString("\n") {
+                        delta(p, JSONObject(), it)
+                    }
+                    else -> "删除 " + original.str("title")
+                }
+            }
+        } else delta(p, row.getJSONObject("before"), row.getJSONObject("changes"))
+        card.addView(requireContext().label(diff, 14f))
+        if (!row.isNull("fileId")) card.button("查看佐证") { push(EvidenceFragment.open(row.str("fileId"))) }
+        val votes = row.rows("votes")
+        card.addView(requireContext().label(votes.joinToString("  ") {
+            p.nameOf(it.str("userId")) + " · " + (state[it.str("decision")] ?: "未投票")
+        }, 12f, R.color.muted))
+        if (p.archived || status != "pending") return
+        fun vote(label: String, payload: JSONObject) {
+            card.button(label, label == "同意") { button ->
+                confirm(label + title, diff) {
+                    remote(button, true, call = { post("/$api/${row.str("id")}/confirm", payload) }) { render() }
+                }
+            }
+        }
+        if (votes.any { it.str("userId") == Workspace.viewer && it.isNull("decision") }) {
+            vote("同意", obj("approve" to true))
+            vote("拒绝", obj("approve" to false))
+        }
+        if (row.str("authorId") == Workspace.viewer) vote("撤回", obj("cancel" to true))
     }
 }

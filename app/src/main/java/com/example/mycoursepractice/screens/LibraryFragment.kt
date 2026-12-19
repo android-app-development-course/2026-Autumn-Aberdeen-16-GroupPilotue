@@ -9,7 +9,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
-import com.example.mycoursepractice.data.Demo
+import com.example.mycoursepractice.data.*
+import com.example.mycoursepractice.ui.*
 import com.example.mycoursepractice.data.Profile
 import com.example.mycoursepractice.data.Project
 import com.example.mycoursepractice.data.Role
@@ -72,7 +73,8 @@ class LibraryFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        Demo.closeProject()
+        Workspace.closeProject()
+        syncPage { bindProfileChip(); bindInvitation(); rebuild() }
         bindProfileChip()
         bindInvitation()
         rebuild()
@@ -80,7 +82,7 @@ class LibraryFragment : Fragment() {
 
     /** 抬头左边：头像 + 账号名，点进「个人信息」。 */
     private fun bindProfileChip() {
-        val name = Profile.displayName().ifBlank { Demo.me.name }
+        val name = Profile.displayName()
         val label = root.findViewById<TextView>(R.id.profileName)
         label.text = name
         Avatar.bind(
@@ -97,31 +99,51 @@ class LibraryFragment : Fragment() {
     }
 
     private fun bindInvitation() {
-        val invite = Demo.pendingInvitations().firstOrNull()
+        val invite = Workspace.snapshot.invitations.firstOrNull()
         inviteBox.showIf(invite != null)
         if (invite == null) return
-        root.findViewById<TextView>(R.id.inviteTitle).text = invite.project.name
+        root.findViewById<TextView>(R.id.inviteTitle).text = invite.str("name")
         root.findViewById<TextView>(R.id.inviteMeta).text =
-            "${invite.inviterName} 邀请你 · ${Demo.course(invite.project.courseId).code} · ${invite.memberCount} 人"
+            "邀请你加入 · 有效期至 ${timestamp(invite.getLong("expiresAt"))}"
         inviteBox.setOnClickListener {
-            push(JoinProjectFragment.newInstance(invite.code))
+            push(JoinProjectFragment.newInstance(invite.str("code")))
         }
     }
 
     private fun rebuild() {
-        val courses = Demo.coursesWithProjects()
-        val active = Demo.projects.count { !it.archived }
-        val pending = Demo.projects.sumOf { p -> p.items.count { it.stage == Stage.PENDING } }
+        val courses = Workspace.courses.filter { c -> Workspace.projects.any { it.courseId == c.id } }
+        val active = Workspace.projects.filterNot { it.archived }
+        val pending = active.sumOf { it.pendingForViewer(Workspace.viewer).size }
 
         root.findViewById<TextView>(R.id.coursesLabel).text = "${courses.size} 门课程"
         root.findViewById<TextView>(R.id.summary).text = when {
-            active == 0 -> "还没有项目"
-            pending > 0 -> "$active 个项目 · $pending 项待确认"
-            else -> "$active 个项目"
+            Workspace.projects.isEmpty() -> "还没有项目"
+            active.isEmpty() -> "项目均已归档"
+            pending > 0 -> "${active.size} 个进行中的项目 · $pending 项待你验收"
+            else -> "${active.size} 个进行中的项目"
         }
 
         sections.removeAllViews()
-        emptyBox.showIf(active == 0)
+        emptyBox.showIf(Workspace.projects.isEmpty())
+        sections.button("刷新项目与邀请 · ${Workspace.SNAPSHOT}") { button ->
+            button.isEnabled = false
+            syncPage { bindProfileChip(); bindInvitation(); rebuild() }
+            button.postDelayed({ button.isEnabled = true }, 1200)
+        }
+        Workspace.snapshot.invitations.drop(1).forEach { invite ->
+            sections.button("邀请 · ${invite.str("name")}") { push(JoinProjectFragment.newInstance(invite.str("code"))) }
+        }
+
+        Workspace.snapshot.joins.distinctBy { it.str("projectId") }.forEach { request ->
+            val status = when (request.str("status")) {
+                "pending" -> "等待审批"
+                "rejected" -> "未通过"
+                "expired" -> "邀请已失效"
+                else -> return@forEach
+            }
+            val title = request.str("name").ifBlank { "入组申请" }
+            sections.card("$title · $status", "申请于 ${timestamp(request.getLong("createdAt"))}")
+        }
 
         courses.forEach { course ->
             val header = LinearLayout(requireContext()).apply {
@@ -142,7 +164,7 @@ class LibraryFragment : Fragment() {
             header.addView(sectionLabel(course.term, R.color.muted))
             sections.addView(header)
 
-            Demo.projectsOf(course.id).filter { !it.archived }.forEach { project ->
+            Workspace.projects.filter { it.courseId == course.id }.forEach { project ->
                 val card = requireContext().column(10).apply {
                     rounded(R.color.accent_wash)
                     layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10f) }
@@ -154,7 +176,7 @@ class LibraryFragment : Fragment() {
                 })
                 if (project.id !in collapsed) project.items.forEach { item ->
                     card.addView(requireContext().action("${item.title}\n${item.stage.label} · DDL ${item.due.ifBlank { "未设置" }}") {
-                        Demo.openProject(project.id)
+                        Workspace.openProject(project.id)
                         push(ItemDetailFragment.newInstance(item.id))
                     }.apply { rounded(R.color.sheet); gravity = Gravity.START or Gravity.CENTER_VERTICAL })
                 }
@@ -181,12 +203,13 @@ class LibraryFragment : Fragment() {
         row.findViewById<TextView>(R.id.projectName).text = project.name
         row.findViewById<TextView>(R.id.projectMeta).text =
             "${project.groupLabel} · ${project.members.size} 人 · 计划 ${project.planVersion}"
-        val pending = project.pendingForViewer(Demo.VIEWER).size
+        val pending = project.pendingForViewer(Workspace.viewer).size
         row.findViewById<TextView>(R.id.projectStatus).apply {
             text = when {
+                project.archived -> "已归档"
                 pending > 0 -> "待确认 $pending"
                 project.role == Role.CREATOR -> "我创建"
-                else -> "已读"
+                else -> if (project.manager) "管理员" else "成员"
             }
             setTextColor(colorOf(R.color.sheet))
         }

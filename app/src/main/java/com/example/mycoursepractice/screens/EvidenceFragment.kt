@@ -1,82 +1,110 @@
 package com.example.mycoursepractice.screens
 
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.TextView
-import android.widget.Toast
+import android.widget.*
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
-import com.example.mycoursepractice.data.Demo
-import com.example.mycoursepractice.ui.Motion
-import com.example.mycoursepractice.ui.bindBackBar
-import com.example.mycoursepractice.ui.show
+import com.example.mycoursepractice.data.*
+import com.example.mycoursepractice.ui.*
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** 证据定位 — a document page with the submitted passage marked. */
-class EvidenceFragment : Fragment() {
+import androidx.activity.result.contract.ActivityResultContracts
 
+class EvidenceFragment : LedgerPage("材料与证据") {
     companion object {
-        private const val ARG_ID = "itemId"
-
-        fun newInstance(itemId: String) = EvidenceFragment().apply {
-            arguments = Bundle().apply { putString(ARG_ID, itemId) }
+        fun open(id: String) = EvidenceFragment().apply { arguments = Bundle().apply { putString("file", id) } }
+    }
+    private val key get() = requireArguments().getString("file")!!
+    private val path get() = "/materials/$key"
+    private val poll = Runnable { if (isResumed) render() }
+    private val download = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        if (uri == null || view == null) return@registerForActivityResult
+        val source = "$path/download"
+        remote(call = { save(source, uri) }) { notice("原文件已保存") }
+    }
+    private val replace = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null || view == null) return@registerForActivityResult
+        val pid = Workspace.current.id
+        val previous = key
+        heading("上传中…", "正在创建文件版本")
+        remote(failure = { notice(it); render() }, call = { upload(pid, uri, previous) }) {
+            if (it.flag("duplicate")) notice("该文件与已有版本相同")
+            if (it.str("id") == previous) render() else push(open(it.str("id")))
         }
     }
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View = inflater.inflate(R.layout.fragment_evidence, container, false)
+    override fun onPause() { view?.removeCallbacks(poll); super.onPause() }
+    override fun onResume() { super.onResume(); if (body.childCount > 2) render() }
 
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        val item = Demo.item(requireArguments().getString(ARG_ID) ?: "w08")
-        val evidence = item.evidence
-
-        bindBackBar(view, "证据定位")
-        val isPage = evidence?.kind == com.example.mycoursepractice.data.EvidenceKind.FILE
-        val stamp = view.findViewById<TextView>(R.id.trailingStamp)
-        stamp.text = if (isPage) "第 2 页" else "第 3 个转场"
-        stamp.show(true)
-
-        view.findViewById<TextView>(R.id.kicker).text = buildString {
-            append(evidence?.title ?: "动效演示.mp4")
-            append(" · ")
-            append(evidence?.meta ?: "00:42 · 6 个转场")
-        }
-        view.findViewById<TextView>(R.id.titleText).text =
-            if (isPage) "第 2 页 · 提交要求" else "第 3 个转场"
-        view.findViewById<TextView>(R.id.metaText).text =
-            if (isPage) "提交前须上传到 Moodle · 截止 12:00 (UK)" else "00:18–00:27 · 提交时标记的片段"
-        view.findViewById<TextView>(R.id.caption).text =
-            if (isPage) "高亮处为材料里读出的原文 · 打开原文件可跳到同一页"
-            else "高亮处为提交时标记的位置 · 打开原文件可跳回同一时间码"
-
-        view.findViewById<View>(R.id.openLink).setOnClickListener {
-            Toast.makeText(requireContext(), "演示环境：未接入原文件", Toast.LENGTH_SHORT).show()
-        }
-
-        val page = view.findViewById<ImageView>(R.id.pageImage)
-        val highlight = view.findViewById<View>(R.id.highlight)
-        val place = {
-            val w = page.width
-            val h = page.height
-            if (w > 0 && h > 0) {
-                val lp = highlight.layoutParams as FrameLayout.LayoutParams
-                lp.leftMargin = (w * 0.0726f).toInt()
-                lp.topMargin = (h * 0.639f).toInt()
-                lp.width = (w * (0.927f - 0.0726f)).toInt()
-                lp.height = (h * (0.714f - 0.639f)).toInt()
-                highlight.layoutParams = lp
+    override fun render() {
+        val root = requireView()
+        root.removeCallbacks(poll)
+        val endpoint = path
+        if (body.childCount == 0) heading("读取材料…", "")
+        remote(failure = { msg -> heading("材料读取失败", msg); body.button("重试") { render() } },
+            call = { get("$endpoint/evidence") to list("$endpoint/versions") }) { (data, versions) ->
+            val file = data.getJSONObject("file")
+            val job = data.getJSONObject("job")
+            val anchors = data.rows("anchors")
+            val name = file.str("name")
+            val version = file.getInt("version")
+            heading(name, "v$version · ${file.getLong("size")} 字节 · ${timestamp(file.getLong("createdAt"))}")
+            body.addView(requireContext().label(job.jobLabel(), 14f, R.color.accent))
+            val processing = job.str("status") in listOf("queued","running")
+            if (processing && isResumed) root.postDelayed(poll, 1600)
+            body.button("下载原文件", true) { download.launch(name) }
+            if (!Workspace.current.archived && !processing) {
+                body.button("重新解析") { button ->
+                    remote(button, call = { post("$endpoint/reparse") }) { render() }
+                }
+                body.button("手动补充证据") { button -> annotate(file.str("mime"), button) }
+                if (versions.firstOrNull()?.str("id") == key &&
+                    (Workspace.current.manager || file.str("userId") == Workspace.viewer)) {
+                    body.button("上传新版本") { replace.launch(arrayOf("*/*")) }
+                }
             }
-        }
-        page.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> place() }
-        page.post {
-            place()
-            Motion.settle(highlight)
+            for (old in versions.filterNot { it.str("id") == key }) {
+                body.button("查看 v${old.optInt("version")} · ${old.str("name")}") { push(open(old.str("id"))) }
+            }
+            body.addView(requireContext().label("证据 · ${anchors.size} 条", 18f).serif())
+            var offset = 0
+            fun next() {
+                for (entry in anchors.drop(offset).take(20)) {
+                    val where = entry.getJSONObject("locator")
+                    val index = offset++
+                    val title = locationText(where) + if (entry.isNull("authorId")) "" else " · 人工标注"
+                    body.button(title + "\n" + entry.str("text").take(90)) { push(RequirementFragment.open(key, entry.str("id"), index)) }
+                }
+                if (offset < anchors.size) body.button("继续加载") { button -> body.removeView(button); next() }
+            }
+            next()
         }
     }
+
+    private fun annotate(mime: String, button: View) {
+        val fields = when {
+            mime.startsWith("audio/") -> listOf("startMs" to "起始毫秒", "endMs" to "结束毫秒")
+            mime.contains("presentationml") -> listOf("slide" to "幻灯片序号")
+            mime.contains("wordprocessingml") || mime == "text/plain" -> listOf("paragraph" to "段落序号")
+            else -> listOf("page" to "页码")
+        }
+        val endpoint = path
+        form("添加证据", fields.map { it.second to if (mime.startsWith("image/")) "1" else "" } + ("原文或记录" to "")) { values ->
+            val payload = obj("text" to values.last())
+            fields.forEachIndexed { i, pair ->
+                payload.put(pair.first, values[i].toIntOrNull() ?: return@form notice("定位字段必须为整数"))
+            }
+            remote(button, call = { post("$endpoint/evidence", payload) }) { render() }
+        }
+    }
+}
+
+internal fun locationText(where: JSONObject): String = when {
+    where.has("startMs") -> "${where.getLong("startMs") / 1000.0} – ${where.getLong("endMs") / 1000.0} 秒"
+    where.has("slide") -> "幻灯片 ${where.optInt("slide")}"
+    where.has("paragraph") -> "段落 ${where.optInt("paragraph")}"
+    where.has("confidence") -> "截图 · OCR 置信度 ${where.optInt("confidence")}%"
+    else -> "第 ${where.optInt("page")} 页"
 }

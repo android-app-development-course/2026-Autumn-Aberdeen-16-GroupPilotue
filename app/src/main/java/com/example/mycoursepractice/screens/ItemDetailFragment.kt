@@ -10,8 +10,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import com.example.mycoursepractice.R
-import com.example.mycoursepractice.data.Demo
-import com.example.mycoursepractice.data.EvidenceKind
+import com.example.mycoursepractice.data.*
+import com.example.mycoursepractice.ui.*
 import com.example.mycoursepractice.data.Stage
 import com.example.mycoursepractice.data.WorkItem
 import com.example.mycoursepractice.ui.taskInsights
@@ -32,7 +32,7 @@ class ItemDetailFragment : Fragment() {
     companion object {
         private const val ARG_ID = "id"
         fun newInstance(id: String) = ItemDetailFragment().apply {
-            arguments = Bundle().apply { putString(ARG_ID, id); putString("projectId", Demo.current.id) }
+            arguments = Bundle().apply { putString(ARG_ID, id); putString("projectId", Workspace.current.id) }
         }
     }
 
@@ -40,7 +40,7 @@ class ItemDetailFragment : Fragment() {
     private var lastVersion = -1
 
     private val id: String get() = requireArguments().getString(ARG_ID)!!
-    private val item: WorkItem get() = Demo.item(id)
+    private val item: WorkItem get() = Workspace.item(id)
 
     private val indexText: TextView get() = rootView.findViewById(R.id.indexText)
     private val titleText: TextView get() = rootView.findViewById(R.id.titleText)
@@ -67,9 +67,10 @@ class ItemDetailFragment : Fragment() {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        arguments?.getString("projectId")?.let { Demo.openProject(it) }
+        arguments?.getString("projectId")?.let { Workspace.openProject(it) }
         rootView.findViewById<View>(R.id.backBar).setOnClickListener { popBack() }
         bindAppSettings(rootView)
+        if (Workspace.items.none { it.id == id }) { popBack(); return }
         indexText.transitionName = "item_${item.id}"
         bind()
         Motion.rise(indexText, 0L, 6f, 260L)
@@ -79,8 +80,9 @@ class ItemDetailFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        if (lastVersion != -1 && lastVersion != Demo.version) bind()
-        lastVersion = Demo.version
+        if (Workspace.items.none { it.id == id }) return
+        if (lastVersion != -1 && lastVersion != Workspace.version) bind()
+        lastVersion = Workspace.version
     }
 
     // ── Bind ────────────────────────────────────────────────────────────
@@ -90,11 +92,11 @@ class ItemDetailFragment : Fragment() {
         indexText.text = String.format("%02d", item.no)
         titleText.text = item.title
         metaText.text = buildString {
-            append(Demo.nameOf(item.ownerId))
+            append(Workspace.nameOf(item.ownerId))
             append(" · ")
             append(item.points)
             append(" 分 · ")
-            append(Demo.shareSummary(item))
+            append(Workspace.shareSummary(item))
         }
 
         bindStamp(item)
@@ -104,24 +106,38 @@ class ItemDetailFragment : Fragment() {
         bindScore(item)
         bindActions(item)
         bindEditLink(item)
-        bindHistory(item)
+
         val insights = rootView.findViewById<LinearLayout>(R.id.insightsPanel)
         val content = insights.parent as LinearLayout
         content.removeView(insights)
         content.addView(insights, content.indexOfChild(metaText) + 1)
         insights.removeAllViews()
-        insights.taskInsights(Demo.current, item)
+        insights.taskInsights(Workspace.current, item)
 
-        if (item.updatedAt != null && item.updatedBy != null) {
-            metaText.text = metaText.text.toString() + " · 上次改动 " +
-                item.updatedBy + " " + item.updatedAt
+        val project = Workspace.current
+        if (item.dependencies.isNotEmpty()) {
+            insights.addView(requireContext().label("前置任务", 14f))
+            for (key in item.dependencies) {
+                val source = project.items.find { it.id == key } ?: continue
+                insights.button((if (key in item.blockedBy) "等待 · " else "已验收 · ") + source.title) {
+                    push(newInstance(key))
+                }
+            }
         }
+        insights.button("任务细则与进度记录") { push(ProgressFragment.open(item.id)) }
+        insights.button("刷新任务") {
+            syncPage { if (Workspace.items.any { it.id == id }) bind() else popBack() }
+        }
+        val history = rootView.findViewById<TextView>(R.id.historyLink)
+        history.show(true)
+        history.text = "查看项目操作记录 ›"
+        history.setOnClickListener { push(AuditFragment()) }
     }
 
     /** 「编辑」只在发起人 / 负责人、且这一项还没被确认时出现。 */
     private fun bindEditLink(item: WorkItem) {
         val link = rootView.findViewById<TextView>(R.id.editLink)
-        val canEdit = Demo.canEdit(item) && !Demo.locked(item)
+        val canEdit = Workspace.canEdit(item) && !Workspace.locked(item)
         link.showIf(canEdit)
         if (!canEdit) return
         link.setOnClickListener { push(ItemEditFragment.edit(item.id)) }
@@ -142,7 +158,7 @@ class ItemDetailFragment : Fragment() {
         stateStamp.setBackgroundResource(if (pending) R.drawable.bg_stamp_ochre else R.drawable.bg_stamp)
         if (item.stage == Stage.DONE && item.confirmedAt != null) {
             metaText.text = metaText.text.toString() + " · " +
-                Demo.nameOf(item.confirmerId) + " 确认于 " + item.confirmedAt
+                Workspace.nameOf(item.confirmerId) + " 确认于 " + item.confirmedAt
         }
     }
 
@@ -152,7 +168,7 @@ class ItemDetailFragment : Fragment() {
 
         val entries = item.shares.entries.sortedByDescending { it.value }
         entries.forEachIndexed { index, (memberId, share) ->
-            val viewer = memberId == Demo.VIEWER
+            val viewer = memberId == Workspace.viewer
             shareBar.addView(View(requireContext()).apply {
                 setBackgroundColor(colorOf(if (viewer) R.color.accent else R.color.ink_40))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, share.toFloat())
@@ -169,7 +185,7 @@ class ItemDetailFragment : Fragment() {
                 layoutParams = LinearLayout.LayoutParams(dp(6f), dp(6f))
             })
             legend.addView(TextView(requireContext()).apply {
-                text = Demo.nameOf(memberId)
+                text = Workspace.nameOf(memberId)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTextColor(colorOf(R.color.ink))
                 typeface = Fonts.sans
@@ -225,201 +241,49 @@ class ItemDetailFragment : Fragment() {
             }
             reqRows.addView(row)
         }
-        reqSource.showIf(item.fromMaterial)
-        reqSource.text = "来源 · 项目简介.pdf 第 2 页 · 由材料解析"
-    }
-
-    /** 改动记录：默认收起，一条一行。 */
-    private fun bindHistory(item: WorkItem) {
-        val link = rootView.findViewById<TextView>(R.id.historyLink)
-        val rows = rootView.findViewById<LinearLayout>(R.id.historyRows)
-        if (item.history.isEmpty()) {
-            link.showIf(false)
-            rows.showIf(false)
-            return
-        }
-        link.showIf(true)
-        link.text = "改动记录 " + item.history.size + " 条 ›"
-        var open = false
-        link.setOnClickListener {
-            open = !open
-            rows.showIf(open)
-            link.text = if (open) "改动记录 " + item.history.size + " 条 ⌄"
-            else "改动记录 " + item.history.size + " 条 ›"
-        }
-        rows.removeAllViews()
-        item.history.forEach { edit ->
-            rows.addView(TextView(requireContext()).apply {
-                text = "${edit.at} · ${edit.by} · ${edit.field}  ${edit.from} → ${edit.to}"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTextColor(colorOf(R.color.muted))
-                typeface = Fonts.sans
-                includeFontPadding = false
-                setPadding(0, dp(6f), 0, dp(6f))
-            })
-        }
+        reqSource.showIf(false)
     }
 
     private fun bindEvidence(item: WorkItem) {
         evidenceBox.removeAllViews()
-        val evidence = item.evidence
-        if (evidence == null) {
-            evidenceBox.addView(TextView(requireContext()).apply {
-                text = "还没有提交成果"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setTextColor(colorOf(R.color.ink))
-                typeface = Fonts.sansMedium
-                includeFontPadding = false
-            })
-            evidenceBox.addView(TextView(requireContext()).apply {
-                text = "提交后确认人才能核对分摊与完成度"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTextColor(colorOf(R.color.muted))
-                includeFontPadding = false
-                setPadding(0, dp(6f), 0, 0)
-            })
+        if (item.submissionId == null) {
+            evidenceBox.addView(requireContext().label("尚未提交成果", 14f, R.color.muted))
             return
         }
-
-        val head = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        head.addView(TextView(requireContext()).apply {
-            text = evidence.kind.label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            letterSpacing = 0.1f
-            setTextColor(colorOf(R.color.accent))
-            typeface = Fonts.sansMedium
-            includeFontPadding = false
-            setPadding(0, 0, dp(12f), 0)
-        })
-        val column = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        column.addView(TextView(requireContext()).apply {
-            text = evidence.title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(colorOf(R.color.ink))
-            typeface = Fonts.sansMedium
-            includeFontPadding = false
-        })
-        column.addView(TextView(requireContext()).apply {
-            text = evidence.meta
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(colorOf(R.color.muted))
-            typeface = Fonts.sans
-            includeFontPadding = false
-            setPadding(0, dp(4f), 0, 0)
-        })
-        head.addView(column)
-        evidenceBox.addView(head)
-
-        // Evidence strength: 3 slots — 文件 / 链接 / 文字
-        val strengthRow = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(14f), 0, 0)
-        }
-        repeat(3) { index ->
-            strengthRow.addView(View(requireContext()).apply {
-                setBackgroundColor(colorOf(if (index < evidence.strength) R.color.accent else R.color.line))
-                layoutParams = LinearLayout.LayoutParams(0, dp(3f), 1f).apply {
-                    marginEnd = if (index == 2) 0 else dp(3f)
-                }
-            })
-        }
-        strengthRow.addView(TextView(requireContext()).apply {
-            text = "  证据强度 ${evidence.strength}/3"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setTextColor(colorOf(R.color.muted))
-            typeface = Fonts.sans
-            includeFontPadding = false
-        })
-        evidenceBox.addView(strengthRow)
-
-        val divider = View(requireContext()).apply {
-            setBackgroundColor(colorOf(R.color.line))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1f)).apply {
-                topMargin = dp(14f)
-                bottomMargin = dp(12f)
-            }
-        }
-        evidenceBox.addView(divider)
-
-        val locate = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        locate.addView(TextView(requireContext()).apply {
-            text = locateLabel(evidence.kind)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(colorOf(R.color.accent))
-            typeface = Fonts.sansMedium
-            includeFontPadding = false
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        locate.addView(TextView(requireContext()).apply {
-            text = "›"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setTextColor(colorOf(R.color.accent))
-            includeFontPadding = false
-        })
-        evidenceBox.addView(locate)
-        evidenceBox.setOnClickListener {
-            push(EvidenceFragment.newInstance(item.id))
-        }
-    }
-
-    private fun locateLabel(kind: EvidenceKind): String = when (kind) {
-        EvidenceKind.FILE -> "定位到文档第 2 页"
-        EvidenceKind.LINK -> "打开链接并定位"
-        EvidenceKind.TEXT -> "查看文字说明原文"
+        evidenceBox.addView(requireContext().label("提交人 · " + Workspace.nameOf(item.submitterId)))
+        evidenceBox.button("查看成果、版本与验收记录") { push(SubmissionHistoryFragment.open(item.id)) }
+        val file = item.fileId
+        if (file != null) evidenceBox.button("查看原文件与证据定位") { push(EvidenceFragment.open(file)) }
     }
 
     private fun bindScore(item: WorkItem) {
-        val memberId = if (item.shareOf(Demo.VIEWER) > 0.0) Demo.VIEWER else item.ownerId
-        scoreLabel.text = if (memberId == Demo.VIEWER) "计入你的" else "计入${Demo.nameOf(memberId)}的"
-        scoreText.text = n1(item.scoreOf(memberId))
-        formulaText.text = Demo.formula(item, memberId)
-        if (item.accepted == 0) {
-            scoreText.setTextColor(colorOf(R.color.line))
-            formulaText.text = "${item.points}.0 × 0% × ${(item.shareOf(memberId) * 100).roundToInt()}% = 0.0 · 尚未确认"
-        } else {
-            scoreText.setTextColor(colorOf(R.color.ink))
-        }
+        val user = if (item.shareOf(Workspace.viewer) > 0.0) Workspace.viewer else item.ownerId
+        scoreLabel.text = if (user == Workspace.viewer) "计入你的" else "计入${Workspace.nameOf(user)}的"
+        scoreText.text = decimal(item.scoreOf(user))
+        formulaText.text = Workspace.formula(item, user)
     }
 
     private fun bindActions(item: WorkItem) {
-        val canConfirm = item.stage == Stage.PENDING && item.ownerId != Demo.VIEWER
-        val waitingOnMe = item.stage == Stage.PENDING && item.ownerId == Demo.VIEWER
-        when {
-            canConfirm -> {
-                cta.text = "确认完成"
-                cta.isEnabled = true
-                cta.alpha = 1f
-                cta.setOnClickListener { push(ConfirmFragment.newInstance(item.id)) }
-            }
-            waitingOnMe -> {
-                cta.text = "已提交 · 等待 " + Demo.nameOf(Demo.confirmerFor(item)) + " 确认"
-                cta.isEnabled = false
-                cta.alpha = 0.55f
-            }
-            item.stage == Stage.DONE -> {
-                cta.text = "查看结算单"
-                cta.isEnabled = true
-                cta.alpha = 1f
-                cta.setOnClickListener { push(ReportFragment()) }
-            }
-            else -> {
-                cta.text = "提交成果"
-                cta.isEnabled = true
-                cta.alpha = 1f
-                cta.setOnClickListener { push(SubmitFragment.newInstance(item.id)) }
-            }
+        cta.isEnabled = false
+        cta.setOnClickListener(null)
+        fun action(label: String, next: () -> Unit): String {
+            cta.isEnabled = true
+            cta.setOnClickListener { next() }
+            return label
         }
-        correctionLink.text = "对分摊或完成度有异议？申请修正"
+        cta.text = when {
+            Workspace.current.archived -> "项目已归档"
+            item.status == "disputed" -> action("处理异议") { push(PlanFragment()) }
+            item.stage == Stage.DONE -> action("查看结算单") { push(ReportFragment()) }
+            item.blockedBy.isNotEmpty() -> "等待前置任务验收"
+            item.stage == Stage.PENDING && item.submitterId == Workspace.viewer -> "已提交 · 等待其他成员验收"
+            item.stage == Stage.PENDING -> action("确认完成") { push(ConfirmFragment.newInstance(item.id)) }
+            !item.assigned -> "等待任务成员提交"
+            else -> action("提交成果") { push(SubmitFragment.newInstance(item.id)) }
+        }
+        cta.alpha = if (cta.isEnabled) 1f else 0.55f
+        correctionLink.showIf(item.status == "confirmed" && !Workspace.current.archived)
+        correctionLink.text = "申请修正 · 提出异议 · 补充线下贡献"
         correctionLink.setOnClickListener { push(CorrectionFragment.newInstance(item.id)) }
     }
 }

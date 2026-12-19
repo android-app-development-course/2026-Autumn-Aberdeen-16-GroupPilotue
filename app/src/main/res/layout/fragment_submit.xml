@@ -114,7 +114,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="PPTX / PDF · 单个不超过 50 MB" />
+                            android:text="文档、截图、音频或文字 · 单个不超过 20 MB" />
                     </LinearLayout>
 
                     <LinearLayout

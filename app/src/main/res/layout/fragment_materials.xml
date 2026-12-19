@@ -91,7 +91,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="从课程材料里读出的要求，用来和提交物逐条对照" />
+            android:text="查看原文、版本及解析进度，核对工作项的验收标准" />
 
         <View
             android:layout_width="match_parent"
