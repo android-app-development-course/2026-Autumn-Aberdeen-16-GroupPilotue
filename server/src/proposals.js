@@ -1,13 +1,14 @@
 import { allowed, audit, bool, check, current, fields, found, id, int, json, members, notify, project, str } from './core.js'
 import { changePlan, detail, getItem, setShares, validateShares } from './tasks.js'
 import { checkFile } from './settlement.js'
+import { evidence, planSource, team } from './ai/analysis.js'
 
 function read(db,key) {
   const row = found(db.get('SELECT * FROM proposals WHERE id=?',key))
   return { ...row, before:JSON.parse(row.before), changes:JSON.parse(row.changes),
     votes:db.all('SELECT * FROM votes WHERE proposalId=?',key) }
 }
-function propose(c,kind) {
+export function propose(c,kind,additions=false) {
   const { db,uid,b,p:{ pid } } = c
   const p = project(c,pid,true)
   const isPlan = kind === 'plan'
@@ -19,7 +20,7 @@ function propose(c,kind) {
   if (isPlan) {
     current(!db.get("SELECT 1 FROM proposals WHERE projectId=? AND status='pending' AND kind='plan'",pid),'已有待确认计划')
     if (b.baseVersion !== undefined) current(p.planVersion === b.baseVersion)
-    const preview = changePlan(c,pid,b.changes,true)
+    const preview = changePlan(c,pid,b.changes,true,additions)
     before = preview.before
     affected = preview.affected
     baseVersion = p.planVersion
@@ -77,7 +78,13 @@ function decide(c) {
   if (decision === 'approved') {
     if (prop.kind === 'plan') {
       current(p.planVersion === prop.baseVersion,'计划版本已变化，请撤回后重新发起')
-      changePlan(c,p.id,prop.changes,false)
+      const ai = db.get('SELECT * FROM ai_jobs WHERE proposalId=?',prop.id)
+      if (ai) {
+        const source = evidence(db,found(db.get('SELECT * FROM files WHERE id=?',ai.fileId)))
+        current(source.latest && ai.source===planSource(source.stamp,p,team(db,p)),
+          '材料、成员或工作量已变化，请撤回提案后重新生成')
+      }
+      changePlan(c,p.id,prop.changes,false,!!ai && JSON.parse(ai.result).mode!=='reassign')
     } else {
       const it = getItem(db,prop.itemId)
       current(it.version === prop.baseVersion)

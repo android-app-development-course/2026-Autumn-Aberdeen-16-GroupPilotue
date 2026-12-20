@@ -74,7 +74,13 @@ class PlanFragment : LedgerPage("计划与审批") {
         val card = body.card("$title · ${state[status]}", "${p.nameOf(row.str("authorId"))} · ${row.str("reason")}")
         val diff = if (kind == "plan") {
             val old = row.rows("before")
-            row.rows("changes").joinToString("\n") { change ->
+            row.rows("changes").mapIndexed { i, change ->
+                if (change.has("add")) {
+                    val after = change.getJSONArray("after")
+                    val dependencies = (0 until after.length()).joinToString("、") { "#${after.getInt(it)}" }.ifEmpty { "无" }
+                    return@mapIndexed "新增 #${i+1} · 前置 $dependencies\n" +
+                        delta(p, JSONObject(), change.getJSONObject("add")).trim()
+                }
                 val original = old.first { it.str("id") == change.str("itemId") }
                 when {
                     change.has("patch") -> delta(p, original, change.getJSONObject("patch"))
@@ -83,7 +89,7 @@ class PlanFragment : LedgerPage("计划与审批") {
                     }
                     else -> "删除 " + original.str("title")
                 }
-            }
+            }.joinToString("\n")
         } else delta(p, row.getJSONObject("before"), row.getJSONObject("changes"))
         card.addView(requireContext().label(diff, 14f))
         if (!row.isNull("fileId")) card.button("查看佐证") { push(EvidenceFragment.open(row.str("fileId"))) }

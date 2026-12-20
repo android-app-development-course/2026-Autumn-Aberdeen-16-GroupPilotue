@@ -1,6 +1,6 @@
 # GroupPilot 独立后端
 
-本机单实例服务，使用 Node.js 24.14+、`node:http`、`node:sqlite` 和本地文件目录。Android 客户端通过 REST API 使用本服务。本服务不需要 AI 配置，不调用外部模型，不实现自动转写或 AI 规划。
+本机单实例服务，使用 Node.js 24.14+、`node:http`、`node:sqlite` 和本地文件目录。Android 客户端通过 REST API 使用本服务。DeepSeek 作业解读、分工、延期解释、成果对比与贡献解读均为可选功能，未配置密钥时仍可使用手动流程和规则核算。
 
 ## 运行
 
@@ -30,6 +30,92 @@ curl.exe -i http://127.0.0.1:8080/api/me
 | `DATA_DIR` | 默认 `server/data`。内含 `group.sqlite`、`uploads/` 和首次 OCR 后生成的 `ocr/` |
 
 无需种子数据即可注册。不要把口令、会话令牌、用户文件或生产配置放进仓库。应用数据、日志和依赖已加入忽略列表。修改 `DATA_DIR` 时应使用仓库外的私有绝对路径。Android Release 和远程部署使用 HTTPS，调试 HTTP 仅用于可信本机。
+
+## DeepSeek
+
+在后端进程设置 `DEEPSEEK_API_KEY`（也可用 `AI_API_KEY`），或将下列两行放入 Git 忽略的 `server/.env`，只在本机填入密钥。环境变量优先，修改后重启后端。Android 无需设置密钥，禁止将密钥填入客户端服务地址、命令参数、截图或提交记录。
+
+```dotenv
+DEEPSEEK_API_KEY=
+AI_MODEL=deepseek-flash
+```
+
+启动入口读取配置，按照 [DeepSeek 官方协议](https://api-docs.deepseek.com/zh-cn/)向固定的 HTTPS 地址发送非流式请求，默认模型为 `deepseek-flash`，可改为 `deepseek-v4-pro`。使用 [JSON Output](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)，不跟随重定向。请勿把带付费密钥的本机服务直接暴露在公网，公开注册的用户可以自行创建项目。部署前应增加账户授权和费用配额。
+
+### 数据、费用与边界
+
+- 每次由发起人确认授权。解读发送当前版本提取的原文和手动标注，最多 600 段、32000 个字符。分工发送勾选的要求和引文、成员代号、技能、空闲时间、项目内工作量与剩余分数。重新分工另发送所选任务的标题、分值、分摊和负责人代号。成果检查发送工作项标题、说明、验收标准、本人的细则与当前材料文字。原文及自由文本可能包含个人信息，发送前应人工检查。
+- 新增的版本对比发送前后两版解析文字与可选验收标准；风险解释发送风险等级、逾期天数、依据和可开始任务标题；动态调整发送成员技能与空闲时间、未提交任务标题、分值、分摊和截止日期；贡献解读只发送成员代号、任务代号及核算数字，不发送姓名或任务标题原文。各请求均需发起人显式同意，并保存来源指纹，资料变化后旧结果标记为陈旧。
+- 每次文字分析最多请求一次。转写将完整录音分为 1 至 3 段逐段发送，每段一次。上传、刷新、投票和重启不触发新调用。每小时全服务上限为 20 次（包含原有分析与新增分析），按计划发送段数预留，单次超时 90 秒。超时也可能计费，重试需手动确认。未配置时请求返回 `AI_DISABLED`，历史结果仍可读。
+- `003_ai.sql` 将任务、校验后的建议、证据引用、置信度及提案关联存入 `ai_jobs`。中断时标记失败，重新生成失败不覆盖已有成功结果。系统只校验引文确实在指定原文里，翻译含义、分工适合程度及置信度仍需核对。
+
+### API
+
+下表省略统一的 `/api` 前缀。所有在组成员均可对最新材料发起分析，包括其他成员的材料。非成员无法读写，归档后只读，所有分析请求需要 `consent:true`。分析不会直接修改计划或进度。
+
+| 方法和路径 | 使用方法 |
+|---|---|
+| GET `/materials/:id/ai` | 读取配置状态、可用预算、证据版本 `stamp`、计划依据版本 `planStamp`、最新任务 `job`、最近的成功解读 `analysis` 及其分工 `plan`。任务状态依次为 queued、running、completed 或 failed |
+| POST `/materials/:id/ai` | 解读传 `{"kind":"requirements","consent":true,"stamp":"从 GET 取得的 stamp"}`。分工传 `{"kind":"plan","consent":true,"stamp":"从 GET 取得的 planStamp","analysisId":"解读 id","selected":[1,2]}`。序号从 1 开始。返回任务 ID，轮询同一路径的 GET |
+| POST `/ai/:planId/propose` | 新增任务由组长或管理员提交 `tasks` 数组，逐项保留或编辑 title、description、criteria、ownerId、shares、points、dueAt 和 after。after 引用草稿中更小的编号。重新分工时任何成员都能提交，每项仅含 itemId、ownerId 和 shares |
+| POST `/materials/:id/ai` | 转写传 `kind=transcribe` 和 `stamp`。成果检查传 `kind=assessment`、`itemId` 和下方获取的 `assessment.stamp` 作为 stamp |
+| GET `/materials/:id/ai?itemId=工作项ID` | 获取本人该材料与任务的最新检查、证据引用、个人细则和直接依赖此任务的后续任务。job 的 step 与 segments 表示转写的当前段和总段数 |
+| POST `/ai/:id/apply-progress` | 本人核对后传 note 及 updates 数组（每条含 checkpointId、achieved）。没有个人细则时传 note 与 percent，确认创建「成果自评」。只可确认一次 |
+
+智能分工一次最多 10 项、40 位成员。新增任务使用剩余基础分，建议日期按北京时间当日 23 时 59 分换算。预算为零时从 GET 的 adjustable 中选取未提交任务，生成分工请求另传 taskIds。只用任务和成员信息时指定 `taskOnly:true`，省略 selected 与 analysisId，不发送材料或引文。此时仅允许提交原草稿中选定任务的负责人、分摊变更，过滤未改变的项目。系统在 SQLite 保存点预演，再复用计划审批。全部投票通过时复查版本、成员与证据。模型无权验收或修改积分。
+
+### 录音与个人进度
+
+语音转写需在启动后端的环境提供 `ffmpeg`，或设置进程环境变量 `FFMPEG_PATH` 指向其可执行文件。使用 [DeepSeek 语音识别](https://api-docs.deepseek.com/zh-cn/guides/asr/) 时，本机将 WAV、OGG、MP3、M4A、FLAC 转为单声道 16 kHz PCM WAV，按时长在静音附近分段。一次发送一段，时间标注对应片段范围，不能逐词定位。全部成功后才更新活动证据，失败时保留旧转写和手动标注。
+
+`004_assessment.sql` 保留旧解读与审批关联，并增加音频段数、成果检查和确认时间。确认时校验任务、材料、用户与进度版本。只有检查发起人且具备分摊或负责该任务才能更新个人进度。已提交、已完成或争议中的任务不可写。分析基于文字层、截图 OCR、音频转写和人工标注，不直接判断图片布局或视频。
+
+`npm.cmd test` 与 `scripts/android-check.js` 使用注入的本地模型响应，不会读取本机密钥或产生 API 费用。
+
+真实 API 冒烟检查需先配置密钥，确认本次费用和可发送数据后，在 `server` 目录运行：
+
+```powershell
+node scripts\live-ai-check.js --yes
+```
+
+脚本使用临时数据库与虚构作业，调用 5 次真实模型：作业要求解读、多版本成果对比、AI 风险解释、动态分工草稿（提交后由两名虚构成员确认），以及贡献解读与报告快照完整性校验。结束后清理临时数据，只打印模型名和结果摘要，不输出密钥。模型可能回显无害的附加元数据，各验证器只保留已校验的业务字段，引文真实性、编号、分摊和篇幅限制仍严格检查。该脚本只验证后端与真实提供商，不替代 Android 界面联调。
+
+模拟器演示前，可用空数据目录启动一个不调用模型的虚构项目：
+
+```powershell
+$env:DATA_DIR = Join-Path $env:TEMP 'grouppilot-demo'
+$env:PORT = '8080'
+node src\start.js
+# 另开终端，仅对上述空演示库运行
+node scripts\demo-seed.js http://127.0.0.1:8080
+```
+
+`demo-seed.js` 创建 `alicedemo`、`bobdemo`（演示口令由脚本打印）、一个课程与项目、两版成果报告和四项任务（两项已验收、一项已延期、一项受前置阻塞），不发起真实 AI 请求；若中途重启，请复用同一个 `DATA_DIR`。脚本拒绝在已有同名账号的库上重复运行。
+
+### 延期预测、风险预警与动态调整
+
+`GET /projects/:pid/risks` 返回当前计划版本、生成时间、`stamp`、按规则计算的 `risks` 与 `ready`。预测按依赖拓扑顺序计算：已完成任务不计风险；未完成任务按阶段（待开始 8h、进行中 24h、待确认 48h）乘以剩余比例估算，并结合前置任务预计完成时间、当前进度、验收结果与截止时间判断延期；结果包含预计完成时间、逾期天数、余量小时、影响路径和中文依据。上游延期会沿依赖传递。规则预测不调用模型。
+
+| 方法及路径 | 使用方法 |
+|---|---|
+| POST `/projects/:pid/risks/explain` | 传 `consent:true` 和 `stamp`。为全部延期风险生成中文解释与建议，任务与风险逐条对应。结果验证后才保存；模型不改日期、负责人、分摊或积分 |
+| POST `/projects/:pid/adjustment-drafts` | 传 `consent:true` 和 `stamp`。AI 在未提交、未验收且没有提交记录的任务中提出负责人、分摊或截止日期调整草稿，最多 12 项。返回任务 ID，轮询 `GET /projects/:pid/risks` 的 `adjustmentJob` 与 `adjustment` |
+| POST `/adjustment-drafts/:id/propose` | 仅草稿发起人可提交 `reason` 与 `changes`（每条含 `itemId`、`patch`）。`patch` 仅可包含 `ownerId`、`shares`、`dueAt`。草稿来源或计划版本变化时返回 409。此接口把选中调整提交为普通计划提案 |
+
+动态分工草稿不会直接修改任务。提交后仍复用计划提案的版本检查、权限和受影响成员逐一确认；一人拒绝即关闭，全部同意后在同一事务内应用。归档项目只读，关闭 AI 时仍可查看规则预警并手动提交计划提案。
+
+### 多版本对比、贡献解读与报告快照
+
+| 方法及路径 | 使用方法 |
+|---|---|
+| GET `/materials/:id/compare?previousId=…&itemId=…` | 比较同一材料系列的当前版本与更早版本（省略 `previousId` 时取上一版本）。返回 `canCompare`、`reason`、可用版本、来源指纹 `stamp`、可选工作项标准、最近结果 `result` 与任务 `job`。未解析、跨系列、非更早版本或超长时返回不可比原因 |
+| POST `/materials/:id/compare` | 传 `previousId`、`consent:true`、`stamp`。模型列出新增、已解决、仍缺失项，每条引文必须逐字来自对应版本的指定来源，验证后保存。返回任务 ID，轮询 GET |
+| GET `/projects/:pid/contribution` | 返回规则核算的完整 `report`（成员得分、占比、逐项公式、待验收/争议与复算结果）、是否可发起 AI 解读、`stamp` 与最近解读。全组已确认积分为零时成员 `percent` 为 `null` |
+| POST `/projects/:pid/contribution/explain` | 传 `consent:true` 和 `stamp`。只发送成员与任务代号、积分、验收比例、分摊比例及状态。结果逐条对应成员与任务，仅作核对参考，不改变结算或验收 |
+| GET / POST `/projects/:pid/reports` | GET 列出项目报告快照；POST 传 `includeExplanation` 生成新快照。请求人须能读取项目。快照冻结计划版本、核算结果、任务明细、证据依据、复算结果和可选 AI 解读，生成后不可修改 |
+| GET `/reports/:id` | 读取单份快照，返回 `digest` 与 `integrity`。`integrity` 表示当前保存内容与生成时的数据指纹一致 |
+
+报告快照使用规范化 JSON 的 SHA-256 指纹，不是电子签名；用于发现意外改写与核对导出内容。可随时重新生成新快照，历史快照保留并继续可读。所有 AI 结果都绑定生成时的来源 `stamp`；计划、成员、证据或贡献记录变化后，界面标记为陈旧并允许手动重试。`005_insights.sql` 保存对比、风险解释、调整草稿、贡献解读与报告快照及其来源、状态和提案关联。
 
 ## HTTP 约定
 
@@ -138,7 +224,7 @@ $result.members | Select-Object displayName,score,percent
 
 ## 验收与运维
 
-`npm.cmd test` 通过真实回环端口访问 API。测试覆盖账号与会话、成员审批、跨项目权限、文件版本与失败重试、并发确认、重启恢复、贡献争议、计划拆分和站内提醒。文件用例读取仓库中的中文 PDF、第一阶段 PPTX 和 UI 层级图，另动态生成 DOCX 测试样本及 WAV 音频。请保留仓库相对路径。
+`npm.cmd test` 通过真实回环端口访问 API。测试覆盖账号与会话、成员审批、跨项目权限、文件版本与失败重试、并发确认、重启恢复、贡献争议、计划拆分、站内提醒，以及延期预测、风险预警去重、AI 解释、动态调整审批、多版本对比引文定位、AI 贡献解读、报告快照完整性及未配置 AI 时的手工流程。文件用例读取仓库中的中文 PDF、第一阶段 PPTX 和 UI 层级图，另动态生成 DOCX 测试样本及 WAV 音频。请保留仓库相对路径。
 
 部署时使用单进程和持久磁盘，保持数据目录私有。外网访问前配置 HTTPS 反向代理、请求大小与访问控制，按实际使用量安排备份和磁盘监控。SQLite 版本不支持多个服务实例共用数据目录。PostgreSQL 和对象存储尚未接入。
 

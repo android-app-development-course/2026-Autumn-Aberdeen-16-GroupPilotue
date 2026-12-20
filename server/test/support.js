@@ -6,12 +6,12 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createApp } from '../src/app.js'
 
 export const secret = () => randomBytes(14).toString('hex')
-export async function fixture(t) {
+export async function fixture(t,ai=null) {
   const root = dirname(import.meta.dirname)
   const dir = mkdtempSync(join(root,'.test-api-'))
   let app, base
   async function start() {
-    app = createApp({ dir })
+    app = createApp({ dir,ai })
     const { port } = await app.listen()
     base = 'http://127.0.0.1:'+port
   }

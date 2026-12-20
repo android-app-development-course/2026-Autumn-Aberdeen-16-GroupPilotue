@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
 import android.widget.TextView
 import com.example.mycoursepractice.data.*
@@ -42,6 +43,7 @@ class GroupPilotTest : Instrumentation() {
                 "registration" -> registration()
                 "collaboration" -> collaboration()
                 "restore" -> verifyRestore()
+                "reassignment" -> reassignment()
                 else -> error("Unknown test phase")
             }
             finish(Activity.RESULT_OK, Bundle().apply { putString("result", "GROUPPILOT_PASS") })
@@ -264,7 +266,7 @@ class GroupPilotTest : Instrumentation() {
         waitFor("task created") { page is BoardFragment && Workspace.items.size == 1 }
         val item = Workspace.items.single()
         step = "file submission"
-        val contents = "Results\n验收原文".toByteArray()
+        val contents = "Submit a prototype and a report.\n验收原文".toByteArray()
         switchAccount("member$key", memberPassword)
         ui { host.openProject(pid) }
         waitFor("member board") { page is BoardFragment && Workspace.current.role == Role.MEMBER }
@@ -298,6 +300,7 @@ class GroupPilotTest : Instrumentation() {
         val output = File(targetContext.cacheDir, "output.txt")
         a.save("/materials/$fid/download", Uri.fromFile(output))
         check(contents.contentEquals(output.readBytes()))
+        verifyAi()
         ui { page!!.popBack() }
         waitFor("detail after evidence") { page is ItemDetailFragment }
         ui { page!!.popBack() }
@@ -310,6 +313,132 @@ class GroupPilotTest : Instrumentation() {
         waitFor("inbox") { page is InboxFragment && host.findViewById<TextView>(R.id.unreadLabel).text.contains("未读") }
         ui { host.openTab(3) }
         waitFor("materials") { page is MaterialsFragment && host.findViewById<TextView>(R.id.countLabel).text.contains("1 份") }
+    }
+
+    private fun dialogButton(name: String) {
+        waitFor("dialog $name") {
+            uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(name)?.any {
+                it.text?.toString()==name && it.isClickable && it.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            } == true
+        }
+    }
+
+    private fun press(text: String) {
+        waitFor(text) { label(text)?.isEnabled==true }
+        ui { check(label(text)!!.performClick()) }
+    }
+
+    private fun verifyAi() {
+        press("AI 解读与分工")
+        press("分析作业要求")
+        dialogButton("确认")
+        press("English")
+        waitFor("English interpretation") { page!!.requireView().allViews().filterIsInstance<TextView>().any { it.text.contains("Submit a prototype") } }
+        ui { page!!.requireView().allViews().filterIsInstance<TextView>().first { it.text.startsWith("核对原文") }.performClick() }
+        waitFor("AI evidence") { page is RequirementFragment && label("Submit a prototype and a report.")!=null }
+        ui { page!!.popBack() }
+        waitFor("editable selection") { label("已核对，纳入分工") is android.widget.CheckBox }
+        ui {
+            val include = label("已核对，纳入分工") as android.widget.CheckBox
+            include.performClick()
+            check(include.isChecked)
+        }
+        press("生成分工草稿")
+        dialogButton("确认")
+        press("编辑任务 #1")
+        dialogButton("保存")
+        press("发起分工提案")
+        dialogButton("确认")
+        waitFor("AI proposal with dependencies") {
+            page is PlanFragment && label("同意")!=null && page!!.requireView().allViews().filterIsInstance<TextView>().any { it.text.contains("新增 #2 · 前置 #1") }
+        }
+        check(Workspace.items.size==1)
+        press("撤回")
+        dialogButton("确认")
+        waitFor("no task after withdrawal") { label("计划调整 · 已撤回")!=null && Workspace.items.size==1 }
+        ui { page!!.popBack() }
+        waitFor("saved draft") { page is AiFragment && label("查看提案与回执")!=null }
+        ui { page!!.popBack() }
+        waitFor("back to evidence") { page is EvidenceFragment }
+    }
+
+    private fun reassignment() {
+        waitFor("member login") { page is LoginFragment && host.findViewById<View>(R.id.cta).isEnabled }
+        val key = UUID.randomUUID().toString().take(8)
+        val created = Api(targetContext,origin,null).post("/auth/register",
+            obj("account" to "lead$key", "password" to UUID.randomUUID().toString()))
+        val owner = Api(targetContext,origin,created.str("token"))
+        val lead = created.getJSONObject("user").str("id")
+        val course = owner.post("/courses",obj("code" to "AI$key","name" to "模拟","term" to "2026"))
+        val p = owner.post("/projects",obj("courseId" to course.str("id"),"name" to "满分项目","requireApproval" to false))
+        val path = "/projects/"+p.str("id")
+        owner.post("$path/items",obj("title" to "写作任务","points" to 100,"criteria" to "提交报告",
+            "ownerId" to lead,"shares" to obj(lead to 100)))
+        val tmp = File(targetContext.cacheDir,"requirements.txt").apply { writeText("No assignment requirements") }
+        val file = owner.upload(p.str("id"),Uri.fromFile(tmp))
+        val invite = owner.post("$path/invitations")
+        ui { field(R.id.userField,"regular$key"); field(R.id.passField,UUID.randomUUID().toString()); click(R.id.registerBtn) }
+        waitFor("regular account") { page is LibraryFragment && Workspace.ready }
+        val regular = Api(targetContext,origin,Session.read(targetContext,origin))
+        regular.post("$path/join",obj("code" to invite.str("code")))
+        ui { page!!.requireView().allViews().filterIsInstance<TextView>().first { it.text.startsWith("刷新项目与邀请") }.performClick() }
+        waitFor("joined project") { Workspace.projects.any { it.id==p.str("id") } }
+        ui { host.openProject(p.str("id")) }
+        waitFor("ordinary member") { page is BoardFragment && !Workspace.current.manager }
+        ui { host.supportFragmentManager.beginTransaction().replace(R.id.container,EvidenceFragment.open(file.str("id"))).addToBackStack(null).commit() }
+        press("AI 解读与分工")
+        press("分析作业要求")
+        dialogButton("确认")
+        waitFor("empty analysis still allows task-only reassignment") {
+            label("作业要求 · 0 条")!=null && page!!.requireView().allViews().filterIsInstance<android.widget.CheckBox>().size==1
+        }
+        ui { page!!.requireView().allViews().filterIsInstance<android.widget.CheckBox>().forEach { it.performClick() } }
+        press("生成重新分工草稿")
+        dialogButton("确认")
+        press("编辑任务 #1")
+        dialogButton("保存")
+        press("发起分工提案")
+        dialogButton("确认")
+        waitFor("reassignment proposal") { page is PlanFragment && label("同意")!=null }
+        val prop = owner.list("$path/proposals").single()
+        check(prop.rows("changes").single().has("patch"))
+        press("同意")
+        dialogButton("确认")
+        waitFor("waiting for lead") { page is PlanFragment && label("撤回")!=null && label("同意")==null }
+        check(owner.list("$path/items").single().str("ownerId")==lead)
+        owner.post("/plan-proposals/"+prop.str("id")+"/confirm",obj("approve" to true))
+        val result = owner.list("$path/items").single()
+        check(result.str("ownerId")==Workspace.viewer && result.getInt("points")==100)
+        val voice = File(targetContext.cacheDir,"example.wav")
+        val pcm = java.nio.ByteBuffer.allocate(16044).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        pcm.put("RIFF".toByteArray()).putInt(16036).put("WAVEfmt ".toByteArray()).putInt(16)
+            .putShort(1).putShort(1).putInt(8000).putInt(16000).putShort(2).putShort(16)
+            .put("data".toByteArray()).putInt(16000)
+        voice.writeBytes(pcm.array())
+        val recording=regular.upload(p.str("id"),Uri.fromFile(voice))
+        waitForIdleSync()
+        for (attempt in 0..60) {
+            if (regular.get("/jobs/"+recording.str("jobId")).str("status")=="completed") break
+            SystemClock.sleep(100)
+        }
+        ui { host.supportFragmentManager.beginTransaction().replace(R.id.container,EvidenceFragment.open(recording.str("id"))).addToBackStack(null).commit() }
+        press("语音转写与时间段")
+        press("转写录音")
+        dialogButton("确认")
+        press("对照任务检查成果")
+        waitFor("choose task for analysis") {
+            page is AssessmentFragment && page!!.requireView().allViews().filterIsInstance<TextView>().any { it.text.contains("写作任务") }
+        }
+        ui { check(page!!.requireView().allViews().filterIsInstance<TextView>().first { it.text.contains("写作任务") }.performClick()) }
+        press("检查成果")
+        dialogButton("确认")
+        press("核对并记录进度")
+        check(regular.get("/items/"+result.str("id")).rows("checkpoints").isEmpty())
+        dialogButton("提交")
+        waitFor("progress recorded") { page is AssessmentFragment && page!!.requireView().allViews().filterIsInstance<TextView>().any { it.text.startsWith("已确认 ·") } }
+        val recorded=regular.get("/items/"+result.str("id"))
+        check(recorded.rows("checkpoints").single().getInt("achieved")==67)
+        check(recorded.isNull("accepted") && regular.get("$path/settlement").getDouble("total")==0.0)
     }
 
     private fun verifyRestore() {

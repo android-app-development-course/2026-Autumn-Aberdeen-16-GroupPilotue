@@ -4,6 +4,7 @@ import { promisify } from 'node:util'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { resolve, join, dirname, basename } from 'node:path'
 import { createApp } from '../src/app.js'
+import { simulated } from '../test/ai-sample.js'
 
 const base = 'com.example.mycoursepractice'
 const pkg = base + '.integration'
@@ -27,8 +28,8 @@ for (const test of [false,true]) {
 const dir = await mkdtemp(join(root,'.test-android-'))
 let app
 try {
-  for (const phase of ['registration','collaboration','restore']) {
-    app = createApp({ dir })
+  for (const phase of ['registration','collaboration','restore','reassignment']) {
+    app = createApp({ dir,ai:simulated })
     await app.listen(18080)
     const result = await adb('shell','am','instrument','-w','-e','phase',phase,pkg+'.test/'+base+'.GroupPilotTest')
     console.log(phase,result)

@@ -91,12 +91,25 @@ function editable(db,it) {
 }
 
 // Preview with a savepoint so creation and approval validate exactly the same graph and budget.
-export function changePlan(c,pid,changes,preview) {
+export function changePlan(c,pid,changes,preview,additions=false) {
   const { db } = c
   check(Array.isArray(changes) && changes.length > 0 && changes.length <= 50,'提案需要 1 到 50 项变更')
   const seen = new Set(), affected = new Set(), before = []
+  const inserted = []
   if (preview) db.run('SAVEPOINT preview')
   for (const change of changes) {
+    if (additions) {
+      fields(change,['add','after'])
+      const { add,after } = change
+      fields(add,attributes.filter(k=>k!=='dependencies'))
+      check(Array.isArray(after) && after.length<=inserted.length,'请检查前置任务编号')
+      const dependencies = after.map(n=>inserted[int(n,1,inserted.length)-1])
+      const key = insert(db,pid,{ ...add,dependencies })
+      check(add.shares[add.ownerId]>0,'负责人必须有分摊比例')
+      for (const member of Object.keys(add.shares)) affected.add(member)
+      inserted.push(key)
+      continue
+    }
     fields(change,['itemId','patch','split','remove'])
     const it = detail(db,getItem(db,str(change.itemId)))
     check(it.projectId === pid && !seen.has(it.id),'项目不匹配或重复变更')
@@ -151,7 +164,13 @@ export function changePlan(c,pid,changes,preview) {
     validatePlan(db,pid)
     db.run('ROLLBACK TO preview')
     db.run('RELEASE preview')
-  } else snapshot(c,pid,'plan.apply',changes[0].itemId)
+  } else {
+    snapshot(c,pid,'plan.apply',inserted[0] ?? changes[0].itemId)
+    inserted.forEach((key,i)=>{
+      const { shares,title } = changes[i].add
+      notify(db,pid,Object.keys(shares),'assignment',key,'收到新任务 '+title)
+    })
+  }
   return { before, affected:[...affected] }
 }
 

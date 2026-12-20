@@ -11,6 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 import android.graphics.Bitmap
+import android.media.MediaPlayer
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
@@ -18,6 +19,55 @@ import android.os.ParcelFileDescriptor
 import java.io.File
 
 class RequirementFragment : LedgerPage("原文定位") {
+    private var player: MediaPlayer? = null
+    private val endClip = Runnable { stopClip() }
+    private fun stopClip() {
+        view?.removeCallbacks(endClip)
+        player?.release()
+        player = null
+    }
+    override fun onPause() { stopClip(); super.onPause() }
+
+    private fun playClip(path: String, where: JSONObject, button: View) {
+        stopClip()
+        val clip = File.createTempFile("gp-audio-", ".bin", requireContext().cacheDir)
+        val root = requireView()
+        val start = where.getInt("startMs")
+        val duration = where.getInt("endMs") - start
+        remote(button,call = {
+            try {
+                save("$path/download",Uri.fromFile(clip))
+                clip.readBytes()
+            } finally { clip.delete() }
+        }) { bytes ->
+            if (button.parent == null || !isResumed) return@remote
+            stopClip()
+            val media = MediaPlayer()
+            player = media
+            media.setOnErrorListener { mp,_,_ ->
+                if (player === mp) { stopClip(); notice("无法播放，请下载原件核对") }
+                true
+            }
+            media.setOnCompletionListener { if (player === it) stopClip() }
+            media.setOnPreparedListener { if (player === it) it.seekTo(start) }
+            media.setOnSeekCompleteListener { mp ->
+                if (player === mp && isResumed) { mp.start(); root.postDelayed(endClip,duration.toLong()) }
+            }
+            runCatching {
+                media.setDataSource(object : android.media.MediaDataSource() {
+                    override fun getSize() = bytes.size.toLong()
+                    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                        if (position < 0 || position >= bytes.size) return -1
+                        val n = minOf(size,bytes.size-position.toInt())
+                        bytes.copyInto(buffer,offset,position.toInt(),position.toInt()+n)
+                        return n
+                    }
+                    override fun close() {}
+                })
+                media.prepareAsync()
+            }.onFailure { stopClip(); notice("无法播放，请下载原件核对") }
+        }
+    }
     companion object {
         fun open(file: String, anchor: String, index: Int) = RequirementFragment().apply {
             arguments = Bundle().apply {
@@ -28,6 +78,7 @@ class RequirementFragment : LedgerPage("原文定位") {
         }
     }
     override fun render() {
+        stopClip()
         val args = requireArguments()
         val path = "/materials/" + args.getString("file")
         heading("加载证据…", "")
@@ -40,6 +91,10 @@ class RequirementFragment : LedgerPage("原文定位") {
             val where = row.getJSONObject("locator")
             heading(locationText(where), file.str("name") + " · v" + file.getInt("version"))
             val mime = file.str("mime")
+            if (mime.startsWith("audio/") && where.has("startMs")) {
+                body.button("播放这段录音",true) { playClip(path,where,it) }
+                body.button("停止播放") { stopClip() }
+            }
             if (mime == "application/pdf" || mime.startsWith("image/")) {
                 val image = ImageView(requireContext()).apply { adjustViewBounds = true }
                 body.addView(image)

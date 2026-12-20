@@ -1,4 +1,4 @@
-﻿import {mkdir,writeFile,readFile,readdir} from 'node:fs/promises';
+import {mkdir,writeFile,readFile,readdir} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const dir=dirname(fileURLToPath(import.meta.url));
@@ -27,16 +27,21 @@ const maps=[
  P('板 · 项目主页','BoardFragment','阶段筛选、成员概览、待确认、任务列表',[
  R('→ 任务详情 / 新建任务','点击任务 / 点击 + 新建'),
  R('→ 个人全任务总览','查看跨项目任务和工作量'),
+ P('延期预测与风险预警','RiskFragment','规则预测 · AI 解释 · 动态调整草稿与提交'),
  P('项目设置','ProjectSettingsFragment','项目名称、审批、归档、切换与退出'),
  P('操作记录','AuditFragment','从项目设置或工作项详情打开项目审计记录'),
  ]),
  P('收件箱','InboxFragment','待验收、未决提案、通知与已读',[
  P('计划与审批','PlanFragment','计划版本 · 变更差异 · 相关成员确认'),
  ]),
- P('结算单','ReportFragment','项目总分、成员贡献占比、争议和 JSON 导出',[
+ P('结算单','ReportFragment','项目总分、成员贡献占比、争议和 AI 贡献分析入口',[
+ P('AI 贡献分析与报告','ContributionFragment','成员占比公式 · AI 贡献解读 · 报告快照生成与列表'),
+ P('报告快照详情','ReportDetailFragment','不可变快照 · 完整性校验 · JSON 导出'),
  P('成员明细','ScoreDetailFragment','已计入和未计分工作项 → 逐项算式与详情'),
  ]),
  P('材料','MaterialsFragment','上传、版本和解析状态',[
+ P('AI 解读与分工','AiFragment','从材料与证据进入，核对双语要求、编辑分工并发起提案'),
+ P('AI 成果检查','AssessmentFragment','从材料或任务细则进入，核对验收依据与缺失项，确认个人进度'),
  P('原文定位','RequirementFragment','从材料证据进入，查看原文并对照工作项'),
  ]),
  P('小组总览','GroupOverviewFragment','各项目标签页右上角组名 → 成员 / 邀请 / 权限'),
@@ -48,7 +53,9 @@ const maps=[
  P('提交成果','SubmitFragment','选择文件、链接或文字并提交验收'),
  P('成果与验收记录','SubmissionHistoryFragment','历次提交、验收结果与理由'),
  P('完成确认','ConfirmFragment','0% / 50% / 100% · 预览计分影响'),
- P('材料与证据','EvidenceFragment','版本、下载、重新解析、人工证据与定位'),
+ P('材料与证据','EvidenceFragment','版本、下载、重新解析、人工证据与定位',[
+ P('版本成果对比','CompareFragment','同一材料多版本的新增、已解决、仍缺失与引文定位'),
+ ]),
  P('修正与异议','CorrectionFragment','修正、异议、线下贡献与关联材料'),
  R('→ 结算单','已完成任务主按钮；复用 ReportFragment'),
  ]),
@@ -165,6 +172,19 @@ const maps=[
  P('材料与证据','EvidenceFragment','在材料页或成果记录中打开',[
  N('解析与版本','进度、失败重试、上传新版本、历史版本和下载'),
  M('手动补证','填写页码、幻灯片、段落或音频时间段及原文。'),
+ P('版本成果对比','CompareFragment','存在多个版本时对照前后版，引文回到对应版本',[
+ R('→ 原文定位','核对新增、已解决与仍缺失项的引文'),
+ ]),
+ P('AI 解读与分工','AiFragment','确认后发送至 DeepSeek，生成结果保存在服务端',[
+ M('语音转写','确认发送音频，按照片段核对文字及起止时间'),
+ R('→ 原文定位','核对中英文要求、原文和置信度'),
+ M('编辑智能分工','基础分用完后选择未提交任务，调整负责人和分摊'),
+ R('→ 计划与审批','受影响成员同意后才新增或调整工作项')
+ ]),
+ P('AI 成果检查','AssessmentFragment','按工作项验收标准检查已解析材料或转写文本',[
+ R('→ 原文定位','核对证据、缺失项和后续任务'),
+ M('确认个人进度','复核自评比例或调整个人细则数量，不改变验收与积分')
+ ]),
  P('原文定位','RequirementFragment','预览 PDF 页或截图，查看原文与前后证据。'),
  R('→ 工作项详情','对照验收标准。')
  ]),
@@ -178,12 +198,17 @@ const maps=[
  N('选择验收比例','0% / 50% / 100%；预览积分及待确认数变化'),
  N('确认后生效','更新任务状态、完成度、确认人和确认时间'),
  ]),
- P('结算单','ReportFragment','分值、成员占比、未决项目与 JSON 报告',[
+ P('延期预测与风险预警','RiskFragment','从板进入，查看规则预测、AI 解释与动态调整草稿',[
+ R('→ 计划与审批','提交调整草稿后由受影响成员确认'),
+ ]),
+ P('结算单','ReportFragment','分值、成员占比、未决项目与 AI 贡献分析入口',[
+ P('AI 贡献分析与报告','ContributionFragment','贡献公式、AI 解读、报告快照生成与列表'),
+ P('报告快照详情','ReportDetailFragment','完整性指纹、核算明细、冻结解读与 JSON 导出'),
  P('成员明细','ScoreDetailFragment','逐项核对实际分摊和计算结果。'),
  ]),
  P('计划与审批','PlanFragment','历史版本、变更差异、依据及投票回执'),
  ]),
- ],notes:['个人积分为各项基础分乘以已验收比例和实际分摊比例后求和。','待验收与争议项暂不计分。总分为零时不计算占比。','文件解析不会自动计分。当前未接入 AI 或音频自动转写。']},
+ ],notes:['个人积分为各项基础分乘以已验收比例和实际分摊比例后求和。','待验收与争议项暂不计分。总分为零时不计算占比。','文件解析和 AI 建议不会自动计分或改动计划；调整提案需受影响成员确认。']},
 ];
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const widthOf=(s,size)=>[...s].reduce((v,c)=>v+size*(c.codePointAt(0)>255?1:0.57),0);

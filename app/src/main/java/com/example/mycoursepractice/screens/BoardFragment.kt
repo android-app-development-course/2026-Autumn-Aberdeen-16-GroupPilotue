@@ -181,6 +181,9 @@ class BoardFragment : Fragment() {
         sections.addView(requireContext().action("个人全任务总览") { push(TaskOverviewFragment.newInstance()) }.apply {
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_task_tree, 0, 0, 0)
         })
+        sections.addView(requireContext().action("延期预测与风险预警") { push(RiskFragment()) }.apply {
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_task_tree, 0, 0, 0)
+        })
         sections.addView(requireContext().action(if (tasksCollapsed) "▸ 展开项目任务" else "▾ 收起项目任务") {
             tasksCollapsed = !tasksCollapsed
             rebuild(animate = false)

@@ -27,12 +27,6 @@ import com.example.mycoursepractice.ui.tnum
 /** 结算单 — the settlement sheet of the tab bar. */
 class ReportFragment : Fragment() {
 
-    private val export = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) {
-            val path = "/projects/${Workspace.current.id}/report"
-            remote(call = { save(path, uri) }) { notice("已导出贡献报告") }
-        }
-    }
     private lateinit var rootView: View
     private var lastVersion = -1
     private var shownTotal = 0.0
@@ -145,7 +139,7 @@ class ReportFragment : Fragment() {
             }
         }
 
-        list.button("导出贡献报告 · JSON") { export.launch("GroupPilot-${Workspace.current.name}.json") }
+        list.button("AI 贡献分析与报告快照", true) { push(ContributionFragment()) }
         Workspace.items.filter { it.status == "disputed" }.forEach { item ->
             list.button("争议中 · ${item.title} · 暂不计分") { push(ItemDetailFragment.newInstance(item.id)) }
         }

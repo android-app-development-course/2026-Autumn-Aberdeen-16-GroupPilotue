@@ -54,6 +54,10 @@ class EvidenceFragment : LedgerPage("材料与证据") {
             body.addView(requireContext().label(job.jobLabel(), 14f, R.color.accent))
             val processing = job.str("status") in listOf("queued","running")
             if (processing && isResumed) root.postDelayed(poll, 1600)
+            body.button("AI 解读与分工") { push(AiFragment.open(key)) }
+            if (file.str("mime").startsWith("audio/")) body.button("语音转写与时间段") { push(AiFragment.open(key)) }
+            if (anchors.isNotEmpty()) body.button("AI 成果检查") { push(AssessmentFragment.open(key)) }
+            if (versions.size > 1) body.button("版本成果对比") { push(CompareFragment.open(key)) }
             body.button("下载原文件", true) { download.launch(name) }
             if (!Workspace.current.archived && !processing) {
                 body.button("重新解析") { button ->

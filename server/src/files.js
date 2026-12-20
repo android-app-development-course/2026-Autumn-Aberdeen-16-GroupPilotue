@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { allowed, ApiError, audit, check, current, digest, found, id, int, json, notify, project, str } from './core.js'
 import { inspect } from './parse.js'
 import { authenticate } from './auth.js'
+import { visibleEvidence } from './ai/analysis.js'
 
 function enqueue(db,fileId) {
   const key = id()
@@ -155,9 +156,7 @@ export function fileRoutes(route) {
   })
   route('GET','/materials/:key/evidence',c => {
     const f = file(c)
-    const job = c.db.get("SELECT * FROM jobs WHERE fileId=? AND status='completed' ORDER BY rowid DESC LIMIT 1",f.id)
-    const anchors = c.db.all('SELECT * FROM evidence WHERE fileId=? AND (jobId IS NULL OR jobId=?) ORDER BY rowid',
-      f.id,job?.id ?? null).map(a => ({ ...a,locator:JSON.parse(a.locator) }))
+    const anchors = visibleEvidence(c.db,f.id).rows.map(a => ({ ...a,locator:JSON.parse(a.locator) }))
     return { file:f, job:latest(c.db,f.id),anchors }
   })
   route('POST','/materials/:key/evidence',c => {

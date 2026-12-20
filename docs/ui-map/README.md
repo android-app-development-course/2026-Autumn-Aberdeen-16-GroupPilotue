@@ -2,7 +2,7 @@
 
 [浏览总页](index.html) · [页面与权限](../UI功能与层级.md) · [服务端接口](../../server/README.md)
 
-总图覆盖 24 个 Fragment，包括与其他页面共用 Kotlin 文件的类。
+总图覆盖 30 个 Fragment，包括与其他页面共用 Kotlin 文件的类。
 
 - [00 页面导航总图](00-app-navigation.svg)
 - [01 个人信息与任务总览](01-profile-and-task-overview.svg)

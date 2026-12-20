@@ -1,0 +1,3 @@
+Design a campus room booking prototype in teams of two.
+Deliver a three-screen prototype and a 500-word report by 15 January 2027.
+The prototype counts for 60% and the report for 40%.

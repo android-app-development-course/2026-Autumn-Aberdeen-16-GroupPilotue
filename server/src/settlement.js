@@ -40,6 +40,105 @@ export function settlement(db,pid) {
   })
   return { projectId:pid, total:total/1e6, members:scores, items:lines }
 }
+function normalizedShares(shares) {
+  const out = {}
+  for (const [user, value] of Object.entries(shares ?? {})) {
+    const basis = Math.round(Number(value) * 100)
+    if (basis > 0) out[user] = basis
+  }
+  return out
+}
+function equalShares(left, right) {
+  const a = normalizedShares(left), b = normalizedShares(right)
+  const users = new Set([...Object.keys(a), ...Object.keys(b)])
+  return [...users].every(user => (a[user] ?? 0) === (b[user] ?? 0))
+}
+function shareSum(shares) {
+  return Object.values(shares ?? {}).reduce((sum, value) => sum + Math.round(Number(value) * 100), 0)
+}
+
+/**
+ * Traceable settlement report. Every displayed number is recomputed from the
+ * official line records; approved corrections and submissions are kept as evidence.
+ */
+export function contributionReport(db, pid, now = Date.now()) {
+  const p = found(db.get('SELECT * FROM projects WHERE id=?', pid))
+  const base = settlement(db, pid)
+  const rows = new Map(items(db, pid).map(it => [it.id, it]))
+  const issues = []
+  const lines = base.items.map(line => {
+    const it = rows.get(line.itemId)
+    const submissions = db.all(`SELECT id,submitterId,fileId,link,text,note,accepted,reviewerId,reviewedAt,
+      reason,createdAt,shareSnapshot FROM submissions WHERE itemId=? ORDER BY rowid`, line.itemId)
+      .map(row => ({ ...row, shareSnapshot: row.shareSnapshot ? JSON.parse(row.shareSnapshot) : null }))
+    const cases = db.all(`SELECT id,kind,authorId,status,reason,changes,before,baseVersion,createdAt,closedAt
+      FROM proposals WHERE projectId=? AND itemId=? AND kind<>'plan' ORDER BY rowid`, pid, line.itemId)
+      .map(row => ({ ...row, changes: JSON.parse(row.changes), before: JSON.parse(row.before),
+        votes: db.all('SELECT userId,decision,decidedAt FROM votes WHERE proposalId=?', row.id) }))
+    const reviewed = submissions.filter(s => s.accepted !== null)
+    const latestReview = reviewed.at(-1)
+    const approved = cases.filter(caseRow => caseRow.status === 'approved')
+    const last = kind => approved.filter(caseRow => kind(caseRow)).sort((a, b) => (a.closedAt ?? 0) - (b.closedAt ?? 0)).at(-1)
+    const acceptedCase = last(caseRow => caseRow.kind === 'correction' && caseRow.changes.accepted !== undefined)
+    const sharesCase = last(caseRow => caseRow.changes.shares !== undefined)
+    let acceptedBasis = null, sharesBasis = null
+    if (shareSum(line.shares) !== 10000) issues.push(`${line.title}：正式分摊合计不是 100%`)
+    if (line.status === 'confirmed') {
+      if (acceptedCase && (!latestReview || acceptedCase.closedAt >= latestReview.reviewedAt)) {
+        acceptedBasis = { source: 'correction', id: acceptedCase.id, value: acceptedCase.changes.accepted }
+        if (line.accepted !== acceptedCase.changes.accepted) issues.push(`${line.title}：验收比例与已批准修正不一致`)
+      } else if (latestReview) {
+        acceptedBasis = { source: 'submission', id: latestReview.id, value: latestReview.accepted }
+        if (line.accepted !== latestReview.accepted) issues.push(`${line.title}：验收比例与验收记录不一致`)
+      } else issues.push(`${line.title}：已确认但缺少验收或修正记录`)
+    }
+    if (sharesCase && (!latestReview || sharesCase.closedAt >= (latestReview.reviewedAt ?? 0))) {
+      sharesBasis = { source: sharesCase.kind, id: sharesCase.id, value: sharesCase.changes.shares }
+      if (!equalShares(line.shares, sharesCase.changes.shares)) issues.push(`${line.title}：分摊与已批准提案不一致`)
+    } else if (latestReview?.shareSnapshot) {
+      sharesBasis = { source: 'reviewSnapshot', id: latestReview.id, value: latestReview.shareSnapshot }
+      if (!equalShares(line.shares, latestReview.shareSnapshot)) issues.push(`${line.title}：分摊与验收快照不一致`)
+    }
+    return { ...line, formula: line.status === 'confirmed'
+        ? `${line.basePoints} × ${line.accepted}% × 100% = ${line.credited}`
+        : line.status === 'disputed' ? '争议未决，暂不计分' : '尚未确认，暂不计分',
+      submissions, cases, acceptedBasis, sharesBasis }
+  })
+  const totalUnits = lines.reduce((sum, line) => sum + (line.status === 'confirmed'
+    ? line.basePoints * line.accepted * 10000 : 0), 0)
+  const recomputedTotal = totalUnits / 1e6
+  if (Math.abs(recomputedTotal - base.total) > 1e-9) issues.push('全组确认积分合计与原始任务记录不一致')
+  const members = base.members.map(member => {
+    const breakdown = member.breakdown.map(part => ({
+      ...part,
+      formula: part.status === 'confirmed'
+        ? `${part.basePoints} × ${part.accepted}% × ${part.share}% = ${part.score}`
+        : part.status === 'disputed' ? '争议未决，暂不计分' : '待验收，暂不计分'
+    }))
+    const units = lines.reduce((sum, line) => {
+      if (line.status !== 'confirmed') return sum
+      const share = Math.round((line.shares[member.userId] ?? 0) * 100)
+      return sum + line.basePoints * line.accepted * share
+    }, 0)
+    const score = units / 1e6
+    const percent = totalUnits ? units * 100 / totalUnits : null
+    if (Math.abs(score - member.score) > 1e-9) issues.push(`${member.displayName}：个人积分复算不一致`)
+    if ((percent === null) !== (member.percent === null) ||
+      (percent !== null && Math.abs(percent - member.percent) > 1e-9))
+      issues.push(`${member.displayName}：贡献占比复算不一致`)
+    return { ...member, score, percent, breakdown, recomputed: { units, score, percent } }
+  })
+  return {
+    name: p.name, group: p.groupName, version: p.planVersion,
+    projectId: pid, project: { id: p.id, name: p.name, groupName: p.groupName, planVersion: p.planVersion, archived: !!p.archived },
+    planVersion: p.planVersion, generatedAt: now, rule: '基础分 × 已验收比例 × 实际分摊比例，待验收和争议不计入。占比不等同于课程成绩。',
+    total: base.total, members, items: lines,
+    verification: {
+      ok: issues.length === 0, checkedAt: now, recomputedTotal, issues,
+      basis: '按正式任务记录逐项复算：基础分 × 验收比例 × 分摊比例；并核对最近验收记录、验收快照及已批准修正/线下贡献。'
+    }
+  }
+}
 function submit(c) {
   const { db,b,uid } = c
   fields(b,['fileId','link','text','note','version'])
@@ -116,8 +215,6 @@ export function settlementRoutes(route) {
     c.res.setHeader('Content-Disposition','attachment; filename="GroupPilot-'+p.id+'.json"')
     const history = c.db.all(`SELECT id,kind,itemId,authorId,reason,fileId,status,changes,closedAt
       FROM proposals WHERE projectId=? ORDER BY createdAt`,p.id).map(r => ({ ...r,changes:JSON.parse(r.changes) }))
-    return { name:p.name, group:p.groupName, version:p.planVersion, generatedAt:Date.now(),
-      rule:'基础分 × 已验收比例 × 实际分摊比例，待验收和争议不计入。占比不等同于课程成绩。',
-      ...settlement(c.db,p.id), history }
+    return { ...contributionReport(c.db,p.id), history }
   })
 }

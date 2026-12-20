@@ -8,6 +8,10 @@ import { settlementRoutes } from './settlement.js'
 import { proposalRoutes } from './proposals.js'
 import { fileRoutes, startQueue } from './files.js'
 import { notificationRoutes, reminders } from './notifications.js'
+import { aiRoutes } from './ai/routes.js'
+import { createInsightQueue } from './ai/insight-queue.js'
+import { riskRoutes } from './risks.js'
+import { insightRoutes } from './insights.js'
 
 async function body(req,multipart) {
   const limit = multipart ? 21*1024**2 : 512*1024
@@ -41,7 +45,7 @@ async function body(req,multipart) {
   }
 }
 
-export function createApp({ dir } = {}) {
+export function createApp({ dir, ai=null } = {}) {
   const db = openStore(dir)
   const stopQueue = startQueue(db)
   const routes = []
@@ -51,6 +55,10 @@ export function createApp({ dir } = {}) {
   }
   for (const register of [authRoutes,projectRoutes,taskRoutes,progressRoutes,settlementRoutes,proposalRoutes,fileRoutes,notificationRoutes])
     register(route)
+  const stopAi = aiRoutes(route,db,ai)
+  const insights = createInsightQueue(db,ai)
+  riskRoutes(route,db,ai,insights.queue)
+  insightRoutes(route,db,ai,insights.queue)
 
   const attempts = new Map()
   const maintenance = setInterval(() => {
@@ -120,6 +128,8 @@ export function createApp({ dir } = {}) {
     async close() {
       clearInterval(maintenance)
       await new Promise(resolve => server.close(resolve))
+      await stopAi()
+      await insights.close()
       await stopQueue()
       db.close()
     }

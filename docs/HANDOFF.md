@@ -1,5 +1,7 @@
 # HANDOFF · GroupPilot 全栈接手说明
 
+> **2026-12-20 交接请先看 [NEXT_AI.md](NEXT_AI.md)。** 下文记录早期 UI 演示版的情况。后端、Android 联调与多项 AI 功能已完成。第 3 节的缺口清单和第 8 节的指令已过时，接手时请先保留本地未提交的文件。
+
 > 更新：2026-12-19。基线：本地 `main` = `d168aeb`（Android LED Ver0.3），远端 `067d9cf`（`mid`：Demo PPT/视频与 `docs/ui-map/`，不改代码）。
 > 先读根目录 [AGENTS.md](../AGENTS.md)、[README.md](../README.md)，再读本文件；客户端操作细节见 [CLIENT.md](CLIENT.md)。
 
@@ -170,7 +172,7 @@ Backend API（独立模块，建议目录 server/）
 - 改源码只用编辑工具；不要用 PowerShell `Get-Content/Set-Content` 改 UTF-8 源码（GBK 乱码）。密钥、API key、keystore 不入库。
 - 未经用户明确要求不要 commit/push/force-push；不要删除旧备份分支。
 
-## 8. 给下一个 AI 的开场白（直接粘贴）
+## 8. 早期交接指令（仅供历史查阅，勿执行）
 
 ```
 你接手 Android + 后端项目 GroupPilot，工作目录：C:\Users\stev\AndroidStudioProjects\Mycoursepractice。

@@ -13,7 +13,7 @@ import org.json.JSONObject
 import androidx.activity.result.contract.ActivityResultContracts
 
 internal fun JSONObject.jobLabel() = when (str("status")) {
-    "completed" -> if (optJSONObject("metadata")?.flag("manualTranscript") == true) "音频已校验 · 可标注时间段" else "解析完成"
+    "completed" -> if (optJSONObject("metadata")?.flag("manualTranscript") == true) "音频已校验 · 可转写或标注" else "解析完成"
     "failed" -> "解析失败 · " + str("error")
     "running" -> "解析中 · ${optInt("progress")}%"
     else -> "排队中"

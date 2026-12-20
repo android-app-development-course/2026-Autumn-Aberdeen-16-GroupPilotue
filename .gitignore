@@ -15,6 +15,7 @@ local.properties
 # ── 签名材料：keystore 与口令绝不入库 ────────────────────
 /signing/
 /dist/*.apk
+/dist/GroupPilot-AI-handoff-*.zip
 
 # ── 模拟器临时目录（含 adbkey 私钥与 adb 日志）───────────
 /.adbtmp/
@@ -34,6 +35,7 @@ Thumbs.db
 # GroupPilot 后端本地数据、依赖与配置
 /server/node_modules/
 /server/data/
+/server/.adbtmp/
 /server/.env*
 /server/*.log
 /server/coverage/

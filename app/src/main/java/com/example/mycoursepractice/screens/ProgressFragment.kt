@@ -21,6 +21,17 @@ class ProgressFragment : LedgerPage("任务细则与进度") {
         val path = "/items/$key"
         val canUpdate = !Workspace.locked(item) && !Workspace.current.archived
         heading(item.title, item.standard)
+        val pid = Workspace.current.id
+        body.button("AI 成果检查") { button ->
+            remote(button,call = { list("/projects/$pid/materials") }) { files ->
+                val recent = files.groupBy { it.str("seriesId") }.values.map { group -> group.maxBy { it.optInt("version") } }
+                if (recent.isEmpty()) return@remote notice("请先在材料页上传成果文件")
+                android.app.AlertDialog.Builder(requireContext()).setTitle("选择成果材料")
+                    .setItems(recent.map { it.str("name")+" · v"+it.optInt("version") }.toTypedArray()) { _,index ->
+                        push(AssessmentFragment.open(recent[index].str("id"),key))
+                    }.setNegativeButton("取消",null).show()
+            }
+        }
         if (canUpdate && item.assigned) {
             if (item.submissionId == null) {
                 val start = item.stage == Stage.NOT_STARTED
