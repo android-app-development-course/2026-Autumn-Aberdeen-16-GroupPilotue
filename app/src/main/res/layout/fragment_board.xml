@@ -98,12 +98,12 @@
             <TextView
                 android:id="@+id/planLabel"
                 style="@style/Micro"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_alignBottom="@id/screenTitle"
-                android:layout_alignParentEnd="true"
-                android:layout_marginBottom="3dp"
+                android:layout_below="@id/screenTitle"
+                android:layout_marginTop="4dp"
                 android:fontFamily="serif"
+                android:gravity="end"
                 android:letterSpacing="0"
                 android:text=""
                 android:textSize="12sp" />
@@ -111,11 +111,11 @@
             <TextView
                 android:id="@+id/settingsLink"
                 style="@style/Micro"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_below="@id/planLabel"
-                android:layout_alignParentEnd="true"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="4dp"
+                android:gravity="end"
                 android:text="项目设置 ›" />
         </RelativeLayout>
 
