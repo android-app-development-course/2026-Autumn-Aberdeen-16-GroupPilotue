@@ -46,7 +46,7 @@ class MainActivity : AppCompatActivity(), TabHost {
     private lateinit var tabsRow: LinearLayout
     private lateinit var tabIndicator: View
 
-    private val tabLabels = listOf("板", "收件箱", "结算", "材料")
+    private val tabLabels = listOf("看板", "收件箱", "贡献结算", "材料")
     private val tabViews = mutableListOf<TextView>()
     private var currentTab = 0
     private var bottomInset = 0
@@ -144,7 +144,7 @@ class MainActivity : AppCompatActivity(), TabHost {
             val tv = TextView(this).apply {
                 text = label
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 letterSpacing = 0.06f
                 typeface = Fonts.sansMedium
                 includeFontPadding = false

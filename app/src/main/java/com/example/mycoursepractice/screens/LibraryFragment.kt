@@ -125,7 +125,7 @@ class LibraryFragment : Fragment() {
 
         sections.removeAllViews()
         emptyBox.showIf(Workspace.projects.isEmpty())
-        sections.button("刷新项目与邀请 · ${Workspace.SNAPSHOT}") { button ->
+        sections.button("刷新项目与邀请") { button ->
             button.isEnabled = false
             syncPage { bindProfileChip(); bindInvitation(); rebuild() }
             button.postDelayed({ button.isEnabled = true }, 1200)
@@ -175,7 +175,7 @@ class LibraryFragment : Fragment() {
                     rebuild()
                 })
                 if (project.id !in collapsed) project.items.forEach { item ->
-                    card.addView(requireContext().action("${item.title}\n${item.stage.label} · DDL ${item.due.ifBlank { "未设置" }}") {
+                    card.addView(requireContext().action("${item.title}\n${item.stage.label} · 截止 ${item.due.ifBlank { "未设置" }}") {
                         Workspace.openProject(project.id)
                         push(ItemDetailFragment.newInstance(item.id))
                     }.apply { rounded(R.color.sheet); gravity = Gravity.START or Gravity.CENTER_VERTICAL })
@@ -189,7 +189,7 @@ class LibraryFragment : Fragment() {
         TextView(requireContext()).apply {
             this.text = text
             typeface = Fonts.sansMedium
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
             letterSpacing = 0.12f
             includeFontPadding = false
             setTextColor(colorOf(colorRes))

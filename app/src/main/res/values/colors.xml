@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Paper / ink -->
-    <color name="paper">#F1F3F5</color>
+    <color name="paper">#F5F8FE</color>
     <color name="sheet">#FFFFFF</color>
     <color name="ink">#0A1F3D</color>
-    <color name="muted">#5F6B78</color>
+    <color name="muted">#445672</color>
     <color name="line">#D8DEE5</color>
 
     <!-- Accent (indigo porcelain) -->
-    <color name="accent">#315D93</color>
-    <color name="accent_wash">#E4EAF2</color>
+    <color name="accent">#245AD4</color>
+    <color name="accent_wash">#E5EDFE</color>
 
     <!-- Deviation / unresolved only -->
     <color name="ochre">#B4472E</color>

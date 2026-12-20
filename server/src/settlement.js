@@ -113,7 +113,7 @@ export function contributionReport(db, pid, now = Date.now()) {
       ...part,
       formula: part.status === 'confirmed'
         ? `${part.basePoints} × ${part.accepted}% × ${part.share}% = ${part.score}`
-        : part.status === 'disputed' ? '争议未决，暂不计分' : '待验收，暂不计分'
+        : part.status === 'disputed' ? '争议未决，暂不计分' : '尚未确认，暂不计分'
     }))
     const units = lines.reduce((sum, line) => {
       if (line.status !== 'confirmed') return sum

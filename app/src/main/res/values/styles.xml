@@ -3,24 +3,24 @@
     <!-- ── Type scale: 40 / 28 / 20 / 16 / 14 / 12 / 10 ───────────────── -->
 
     <style name="Micro">
-        <item name="android:textSize">10sp</item>
-        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:letterSpacing">0.05</item>
         <item name="android:textColor">@color/muted</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:includeFontPadding">false</item>
     </style>
 
     <style name="MicroAccent">
-        <item name="android:textSize">10sp</item>
-        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:letterSpacing">0.05</item>
         <item name="android:textColor">@color/accent</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:includeFontPadding">false</item>
     </style>
 
     <style name="MicroOchre">
-        <item name="android:textSize">10sp</item>
-        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:letterSpacing">0.05</item>
         <item name="android:textColor">@color/ochre</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:includeFontPadding">false</item>
@@ -29,7 +29,7 @@
     <style name="Title">
         <item name="android:textSize">28sp</item>
         <item name="android:textColor">@color/ink</item>
-        <item name="android:fontFamily">serif</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:lineSpacingMultiplier">1.12</item>
     </style>
@@ -37,7 +37,7 @@
     <style name="Display">
         <item name="android:textSize">40sp</item>
         <item name="android:textColor">@color/ink</item>
-        <item name="android:fontFamily">serif</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:fontFeatureSettings">tnum</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:lineSpacingMultiplier">1.0</item>
@@ -46,7 +46,7 @@
     <style name="Headline">
         <item name="android:textSize">20sp</item>
         <item name="android:textColor">@color/ink</item>
-        <item name="android:fontFamily">serif</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:includeFontPadding">false</item>
     </style>
 
@@ -59,7 +59,7 @@
     </style>
 
     <style name="Meta">
-        <item name="android:textSize">11sp</item>
+        <item name="android:textSize">14sp</item>
         <item name="android:textColor">@color/muted</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:includeFontPadding">false</item>
@@ -74,7 +74,7 @@
     </style>
 
     <style name="Data">
-        <item name="android:textSize">13sp</item>
+        <item name="android:textSize">14sp</item>
         <item name="android:textColor">@color/ink</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:fontFeatureSettings">tnum</item>
@@ -87,7 +87,7 @@
         <item name="android:layout_height">52dp</item>
         <item name="android:background">@drawable/bg_stamp_filled</item>
         <item name="android:textColor">@color/sheet</item>
-        <item name="android:textSize">13sp</item>
+        <item name="android:textSize">14sp</item>
         <item name="android:letterSpacing">0.08</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:gravity">center</item>
@@ -101,7 +101,7 @@
         <item name="android:layout_height">52dp</item>
         <item name="android:background">@drawable/bg_chip</item>
         <item name="android:textColor">@color/ink</item>
-        <item name="android:textSize">13sp</item>
+        <item name="android:textSize">14sp</item>
         <item name="android:letterSpacing">0.08</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:gravity">center</item>
@@ -117,7 +117,7 @@
         <item name="android:paddingStart">6dp</item>
         <item name="android:paddingEnd">6dp</item>
         <item name="android:background">@drawable/bg_stamp</item>
-        <item name="android:textSize">9sp</item>
+        <item name="android:textSize">11sp</item>
         <item name="android:letterSpacing">0.1</item>
         <item name="android:textColor">@color/accent</item>
         <item name="android:fontFamily">sans-serif-medium</item>

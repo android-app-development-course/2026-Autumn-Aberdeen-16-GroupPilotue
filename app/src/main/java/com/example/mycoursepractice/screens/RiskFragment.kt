@@ -46,7 +46,7 @@ class RiskFragment : LedgerPage("延期预测与风险预警") {
         waiting = jobActive(explainJob) || jobActive(adjustJob)
         val stamp = state.str("stamp")
 
-        heading("延期预测与风险预警",
+        heading("延期预警",
             "计划 v${state.optInt("planVersion")} · ${timestamp(state.optLong("generatedAt"))} · ${risks.size} 项预警")
 
         body.button("重新计算并刷新预警") { syncPage { render() } }
@@ -70,9 +70,11 @@ class RiskFragment : LedgerPage("延期预测与风险预警") {
                 else if (risk.getDouble("slackHours") < 0) "超出截止 ${n1(-risk.getDouble("slackHours"))} 小时"
                 else "缓冲 ${n1(risk.getDouble("slackHours"))} 小时"
             val card = body.card("$level · ${risk.str("title")}",
-                "${Workspace.nameOf(risk.str("ownerId"))} · $due · $finish · $slack")
+                "${Workspace.nameOf(risk.str("ownerId"))} · $slack\n$due\n$finish")
+            if (risk.str("severity") == "high")
+                (card.getChildAt(0) as? android.widget.TextView)?.setTextColor(requireContext().colorOf(R.color.ochre))
             for (basis in risk.optJSONArray("basis").strings()) card.note("· $basis")
-            if (risk.str("pathText").isNotBlank()) card.note("关键路径 · ${risk.str("pathText")}")
+            if (risk.str("pathText").isNotBlank() && risk.str("pathText") != risk.str("title")) card.note("关键路径 · ${risk.str("pathText")}")
             explained[risk.str("itemId")]?.let { entry ->
                 card.addView(requireContext().label("AI 解释", 12f, R.color.accent).sans(true))
                 card.note(entry.str("explanation"))

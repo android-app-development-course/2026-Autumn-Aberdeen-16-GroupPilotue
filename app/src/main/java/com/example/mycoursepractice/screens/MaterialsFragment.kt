@@ -61,7 +61,22 @@ class MaterialsFragment : Fragment(R.layout.fragment_materials) {
                 if (job.str("status") == "running") card.addView(ProgressBar(requireContext(), null, android.R.attr.progressBarStyleHorizontal).apply {
                     progress = job.optInt("progress")
                 })
-                card.button("查看证据与版本 ›") { push(EvidenceFragment.open(file.str("id"))) }
+                val links = LinearLayout(requireContext())
+                val wide = resources.configuration.screenWidthDp >= 375 && resources.configuration.fontScale <= 1.15f
+                links.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                if (job.str("status") == "completed") {
+                    links.button(if (file.str("mime").startsWith("audio/")) "语音转写与解读" else "AI 解读与分工") {
+                        push(AiFragment.open(file.str("id")))
+                    }
+                }
+                links.button(if (file.optInt("version") > 1) "原文与版本" else "原文与证据") { push(EvidenceFragment.open(file.str("id"))) }
+                if (wide) for (index in 0 until links.childCount) {
+                    links.getChildAt(index).layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        if (index > 0) marginStart = dp(8f)
+                        topMargin = dp(8f)
+                    }
+                }
+                card.addView(links)
             }
             if (isResumed && files.any { it.getJSONObject("job").str("status") in listOf("queued", "running") }) {
                 root.removeCallbacks(poll)

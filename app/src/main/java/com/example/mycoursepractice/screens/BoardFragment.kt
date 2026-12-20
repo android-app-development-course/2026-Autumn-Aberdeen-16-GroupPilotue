@@ -157,7 +157,7 @@ class BoardFragment : Fragment() {
     private fun refreshPending() {
         val pending = Workspace.pendingForViewer()
         pendingStrip.showIf(pending.isNotEmpty())
-        pendingText.text = "待你确认 · ${pending.size}"
+        pendingText.text = "待你验收 · ${pending.size}"
     }
 
     // ── Sections ────────────────────────────────────────────────────────
@@ -178,15 +178,29 @@ class BoardFragment : Fragment() {
         val scrollY = scroll.scrollY
         sections.removeAllViews()
 
-        sections.addView(requireContext().action("个人全任务总览") { push(TaskOverviewFragment.newInstance()) }.apply {
-            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_task_tree, 0, 0, 0)
-        })
-        sections.addView(requireContext().action("延期预测与风险预警") { push(RiskFragment()) }.apply {
-            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_task_tree, 0, 0, 0)
-        })
-        sections.addView(requireContext().action(if (tasksCollapsed) "▸ 展开项目任务" else "▾ 收起项目任务") {
+        val shortcuts = LinearLayout(requireContext())
+        shortcuts.setPadding(dp(16f), dp(4f), dp(16f), 0)
+        val config = resources.configuration
+        val compact = config.screenWidthDp < 360 || config.fontScale > 1.25f
+        shortcuts.orientation = if (compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        val mine = requireContext().action("我的任务") { push(TaskOverviewFragment.newInstance()) }
+        val risks = requireContext().action("延期预警", true) { push(RiskFragment()) }
+        listOf(mine, risks).forEachIndexed { i, button ->
+            if (!compact) button.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                if (i == 0) marginEnd = dp(10f)
+                topMargin = dp(8f)
+                bottomMargin = dp(4f)
+            }
+            shortcuts.addView(button)
+        }
+        sections.addView(shortcuts)
+        sections.addView(requireContext().action(if (tasksCollapsed) "▸ 展开任务清单" else "▾ 收起任务清单") {
             tasksCollapsed = !tasksCollapsed
             rebuild(animate = false)
+        }.apply {
+            background = null
+            minHeight = dp(48f)
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
         })
         if (tasksCollapsed) return
         val stages = filter?.let { listOf(it) } ?: Stage.values().toList()
@@ -321,7 +335,13 @@ class BoardFragment : Fragment() {
         }
 
         row.findViewById<TextView>(R.id.rowAffected).apply {
-            text = if (item.status == "disputed") "争议中" else "前置阻塞"
+            val waiting = item.blockedBy.mapNotNull { id -> Workspace.items.firstOrNull { it.id == id } }
+            text = when {
+                item.status == "disputed" -> "有异议，暂停计分"
+                waiting.isEmpty() -> "等待前置任务完成"
+                waiting.size == 1 -> "等待「${waiting.first().title}」完成"
+                else -> "等待 ${item.blockedBy.size} 项前置任务完成"
+            }
             showIf(item.affected)
         }
         row.setOnClickListener { open(item, row) }

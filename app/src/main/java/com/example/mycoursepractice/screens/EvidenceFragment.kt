@@ -54,23 +54,29 @@ class EvidenceFragment : LedgerPage("材料与证据") {
             body.addView(requireContext().label(job.jobLabel(), 14f, R.color.accent))
             val processing = job.str("status") in listOf("queued","running")
             if (processing && isResumed) root.postDelayed(poll, 1600)
-            body.button("AI 解读与分工") { push(AiFragment.open(key)) }
-            if (file.str("mime").startsWith("audio/")) body.button("语音转写与时间段") { push(AiFragment.open(key)) }
+            body.button(if (file.str("mime").startsWith("audio/")) "语音转写与解读" else "AI 解读与分工", true) { push(AiFragment.open(key)) }
             if (anchors.isNotEmpty()) body.button("AI 成果检查") { push(AssessmentFragment.open(key)) }
             if (versions.size > 1) body.button("版本成果对比") { push(CompareFragment.open(key)) }
-            body.button("下载原文件", true) { download.launch(name) }
+            val more = requireContext().column().apply { visibility = View.GONE }
+            body.button("文件与版本管理  ▾") { trigger ->
+                val expanding = more.visibility != View.VISIBLE
+                more.visibility = if (expanding) View.VISIBLE else View.GONE
+                (trigger as TextView).text = if (expanding) "文件与版本管理  ▴" else "文件与版本管理  ▾"
+            }
+            body.addView(more)
+            more.button("下载原文件") { download.launch(name) }
             if (!Workspace.current.archived && !processing) {
-                body.button("重新解析") { button ->
+                more.button("重新解析") { button ->
                     remote(button, call = { post("$endpoint/reparse") }) { render() }
                 }
-                body.button("手动补充证据") { button -> annotate(file.str("mime"), button) }
+                more.button("手动补充证据") { button -> annotate(file.str("mime"), button) }
                 if (versions.firstOrNull()?.str("id") == key &&
                     (Workspace.current.manager || file.str("userId") == Workspace.viewer)) {
-                    body.button("上传新版本") { replace.launch(arrayOf("*/*")) }
+                    more.button("上传新版本") { replace.launch(arrayOf("*/*")) }
                 }
             }
             for (old in versions.filterNot { it.str("id") == key }) {
-                body.button("查看 v${old.optInt("version")} · ${old.str("name")}") { push(open(old.str("id"))) }
+                more.button("查看 v${old.optInt("version")} · ${old.str("name")}") { push(open(old.str("id"))) }
             }
             body.addView(requireContext().label("证据 · ${anchors.size} 条", 18f).serif())
             var offset = 0

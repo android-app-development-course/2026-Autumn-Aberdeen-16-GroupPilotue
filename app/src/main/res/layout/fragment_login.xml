@@ -24,7 +24,7 @@
             android:orientation="vertical">
 
             <TextView
-                style="@style/Micro"
+                style="@style/MicroAccent"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="GROUPPILOT" />
@@ -33,7 +33,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:fontFamily="serif"
+                android:fontFamily="sans-serif-medium"
                 android:includeFontPadding="false"
                 android:text="登录"
                 android:textColor="@color/ink"
@@ -44,7 +44,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="用你的小组账号进入项目库。"
+                android:text="让你的每一分认真，都被看见。"
                 android:textColor="@color/muted" />
 
             <View
@@ -66,7 +66,7 @@
                 android:visibility="gone" />
 
             <TextView
-                style="@style/Micro"
+                style="@style/MicroAccent"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="26dp"
@@ -86,7 +86,7 @@
                 android:textSize="16sp" />
 
             <TextView
-                style="@style/Micro"
+                style="@style/MicroAccent"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
@@ -123,7 +123,7 @@
                 android:layout_marginTop="22dp"
                 android:lineSpacingMultiplier="1.4"
                 android:text="首次使用请填写新账号和 8 到 128 位密码，再点「注册账号」。"
-                android:textColor="@color/ink_40" />
+                android:textColor="@color/muted" />
 
         </LinearLayout>
     </ScrollView>
@@ -166,6 +166,6 @@
             android:gravity="center"
             android:minHeight="40dp"
             android:text="正在检查服务…"
-            android:textColor="@color/ink_40" />
+            android:textColor="@color/muted" />
     </LinearLayout>
 </LinearLayout>

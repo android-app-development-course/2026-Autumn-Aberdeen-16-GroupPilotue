@@ -33,7 +33,9 @@
         <TextView
             android:id="@+id/memberPct"
             style="@style/Meta"
-            android:layout_width="34dp"
+            android:layout_width="wrap_content"
+            android:minWidth="58dp"
+            android:maxLines="1"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:fontFeatureSettings="tnum"

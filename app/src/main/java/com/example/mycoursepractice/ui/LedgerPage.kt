@@ -17,7 +17,7 @@ abstract class LedgerPage(private val title: String) : Fragment(R.layout.fragmen
     protected fun heading(name: String, subtitle: String) {
         body.removeAllViews()
         val ctx = requireContext()
-        body.addView(ctx.label(name, 26f).serif())
+        body.addView(ctx.label(name, 26f).sans(true))
         body.addView(ctx.label(subtitle, 13f, R.color.muted))
         body.hairline()
     }

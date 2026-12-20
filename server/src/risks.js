@@ -12,10 +12,6 @@ const adjustFields = ['ownerId', 'shares', 'dueAt']
 function n1(value) {
   return Number(value.toFixed(1))
 }
-function finishText(ms) {
-  if (ms == null) return '未知'
-  return new Date(ms + 8 * hour).toISOString().slice(0, 16).replace('T', ' ')
-}
 function isoDay(ms) {
   return new Date(ms + 8 * hour).toISOString().slice(0, 10)
 }
@@ -92,12 +88,10 @@ export function forecast(db, pid, now = Date.now()) {
     for (const dep of upstreamRisk) {
       const finish = dep.value.predictedFinishAt
       const lag = row.dueAt != null && finish != null ? Math.max(0, finish - row.dueAt) : null
-      basis.push(`前置任务「${dep.row.title}」存在延期风险，预计 ${finishText(finish)} 完成` +
+      basis.push(`前置任务「${dep.row.title}」存在延期风险` +
         (lag ? `，比本项截止晚 ${n1(lag / hour)} 小时` : ''))
     }
-    if (overWork) basis.push(`按当前进度预计还需 ${n1(estimatedHours)} 小时，预计 ${finishText(predictedFinishAt)} 完成`)
-    if (row.dueAt != null && risk && predictedFinishAt > row.dueAt)
-      basis.push(`预计完成时间晚于截止 ${finishText(row.dueAt)}`)
+    if (overWork) basis.push(`按当前进度预计还需 ${n1(estimatedHours)} 小时`)
     if (risk && !basis.length) basis.push('前置任务风险可能压缩本项缓冲')
     if (!risk) basis.push(row.dueAt == null ? '按剩余工作量暂未发现延期风险' : '当前计划可按期完成')
 

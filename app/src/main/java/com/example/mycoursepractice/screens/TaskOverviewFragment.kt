@@ -176,7 +176,7 @@ class TaskOverviewFragment : Fragment() {
             rounded(R.color.sheet)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6f); bottomMargin = dp(4f) }
             addView(ctx.label(item.title, if (compact) 13f else 16f))
-            addView(ctx.label("${entry.project.name}\n${item.stage.label} · DDL ${item.due.ifBlank { "未设置" }}", 11f, R.color.muted))
+            addView(ctx.label("${entry.project.name}\n${item.stage.label} · 截止 ${item.due.ifBlank { "未设置" }}", 11f, R.color.muted))
             if (!compact) {
                 metric("小任务", TaskInsights.progress(item), motion = metricMotion, motionKey = "task:${entry.project.id}:${item.id}")
                 metric("我的部分", TaskInsights.progress(item, Workspace.viewer), motion = metricMotion, motionKey = "mine:${entry.project.id}:${item.id}")

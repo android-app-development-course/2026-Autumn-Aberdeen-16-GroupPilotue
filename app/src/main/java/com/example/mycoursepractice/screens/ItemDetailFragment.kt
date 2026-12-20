@@ -277,7 +277,7 @@ class ItemDetailFragment : Fragment() {
             item.stage == Stage.DONE -> action("查看结算单") { push(ReportFragment()) }
             item.blockedBy.isNotEmpty() -> "等待前置任务验收"
             item.stage == Stage.PENDING && item.submitterId == Workspace.viewer -> "已提交 · 等待其他成员验收"
-            item.stage == Stage.PENDING -> action("确认完成") { push(ConfirmFragment.newInstance(item.id)) }
+            item.stage == Stage.PENDING -> action("查看并验收成果") { push(ConfirmFragment.newInstance(item.id)) }
             !item.assigned -> "等待任务成员提交"
             else -> action("提交成果") { push(SubmitFragment.newInstance(item.id)) }
         }
