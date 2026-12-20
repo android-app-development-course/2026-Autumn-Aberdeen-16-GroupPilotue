@@ -9,7 +9,9 @@ AI Group Planning and Collaboration Platform
 
 > 进度有变化，下一步有办法。
 
-> 当前 Android 客户端已接入本地后端，支持手动协作和可选的 DeepSeek 作业解读、智能分工、语音转写、成果检查、版本对比、贡献解读及动态调整。可从[运行说明](docs/CLIENT.md)开始使用。
+> **课程验收入口**　[下载最新版 Android 调试包](https://github.com/android-app-development-course/2026-Autumn-Aberdeen-16-GroupPilotue/raw/refs/heads/main/release/GroupPilot-1.0-debug.apk) · [查看仓库中的 APK](release/GroupPilot-1.0-debug.apk) · [启动后端](#quick-start)
+>
+> APK 使用电脑上的 GroupPilot 服务。请先在同一台电脑运行后端，再用 Android Studio 自带的模拟器打开 App。无需重新编译。未配置 AI 密钥时，账号、小组协作、文件解析、延期预警、成果验收和贡献核算仍可使用。
 
 ## GroupPilot 是什么？
 
@@ -93,18 +95,75 @@ PPT 与讲稿修订于 **2026-10-28**，商业计划沿用 **2026-10-26** 版。
 
 PPT 共 13 页，其中前 11 页主讲、后 2 页备用。汇报先介绍产品定位与功能，再介绍目标用户、市场分析和实施方案。讲稿约 9–10 分钟。
 
-## 独立后端（本地可运行）
+<a id="quick-start"></a>
 
-[server/README.md](server/README.md) 包含启动、接口、备份和验收说明。Node.js 24 + SQLite 后端已支持账号、项目协作、任务依赖、分工提案、文件版本与本地解析、成果验收、贡献核算、争议与修正、站内通知、延期预测、风险预警、动态调整、版本成果对比、AI 贡献分析和不可变报告快照。无需 AI 密钥。
+## 启动后端与安装 APK
+
+<details>
+<summary>核对安装包版本与 SHA-256</summary>
+
+本次调试包由 [源码提交 ace970b](https://github.com/android-app-development-course/2026-Autumn-Aberdeen-16-GroupPilotue/commit/ace970bee3e1e201b022368889db08ff845fcb5e) 构建。新旧版本均显示为 1.0。如需检查文件是否为本次上传的版本，在仓库根目录运行以下命令。
 
 ```powershell
-cd server
-npm.cmd ci --ignore-scripts
-npm.cmd test
-npm.cmd start
+Get-FileHash .\release\GroupPilot-1.0-debug.apk -Algorithm SHA256
 ```
 
-默认健康检查为 [http://127.0.0.1:8080/health](http://127.0.0.1:8080/health)。本地处理 PDF 文字层、PPTX、DOCX、UTF-8 文字和中英文截图 OCR。短音频支持本地时长校验、人工标注和经确认的云端转写。延期影响基于任务依赖、剩余天数和个人进度按规则预测，AI 解释与分工调整仅作建议；贡献报告生成后不可变并带完整性指纹。
+预期值为 `EAE8DAAC8CB3BF60A9D41002A587BAC94E62B0B7DCB309D8F9DF81B7C2310D0E`。
+
+</details>
+
+### 1. 在电脑上启动服务
+
+下载并解压整个仓库，或用 Git 克隆 `main`。安装 **Node.js 24.14.0 或更新版本**，推荐使用 Node.js 24 LTS。SQLite 由 Node.js 提供，首次运行自动建表，无需另装数据库。下面的命令均在**仓库根目录**执行，该目录同时包含 `app` 和 `server`。
+
+在第一个 PowerShell 窗口运行以下命令。首次安装依赖需要联网。后续启动时，如果依赖没有变化，直接执行最后一行即可。
+
+```powershell
+node --version
+npm.cmd --prefix server ci --ignore-scripts --no-audit --no-fund
+npm.cmd --prefix server start
+```
+
+看到 `GroupPilot listening on 127.0.0.1 8080` 后保持窗口开启。macOS 和 Linux 将命令中的 `npm.cmd` 换成 `npm`。按 Ctrl+C 停止服务。默认数据库在 `server/data/group.sqlite`，上传原件在 `server/data/uploads/`。重启会保留数据。
+
+### 2. 检查连接并安装
+
+在电脑浏览器打开 [健康检查](http://127.0.0.1:8080/health)，正常时返回 `{"status":"ok","database":true}`。启动 Android Studio 的 Android 模拟器，将 [GroupPilot-1.0-debug.apk](release/GroupPilot-1.0-debug.apk) 拖进模拟器安装。已配置 Android SDK Platform-Tools 的用户也可以在第二个 PowerShell 窗口执行以下命令。
+
+```powershell
+adb devices
+adb install -r release/GroupPilot-1.0-debug.apk
+adb shell am start -n com.example.mycoursepractice/.MainActivity
+```
+
+| 遇到的情况 | 处理方法 |
+| --- | --- |
+| 安装提示 `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | 旧版可能使用另一把调试签名密钥。优先新建模拟器。确认不再需要旧版的设备本地数据后，才卸载旧版再安装。 |
+| 登录页提示连接失败 | 确认服务窗口仍在运行，电脑健康检查正常，再用模拟器浏览器访问 `http://10.0.2.2:8080/health`。这是 Android 模拟器访问宿主机的地址。 |
+| 启动时报 `EADDRINUSE` | 检查端口 8080 是否被旧服务占用。先停止已知旧服务，再启动本仓库的后端。预编译 APK 固定使用 8080。 |
+| 要在真机使用 | 先部署可从手机访问的 HTTPS 服务，再用 `-PgroupPilotApiUrl=https://你的服务域名` 重新构建。预编译包中的 `10.0.2.2` 仅适用于标准模拟器。 |
+
+### 3. 体验协作与验收
+
+可在登录页自行注册。新账号的项目库为空。如需快速验收，请仅在**全新的本地测试数据库**上运行下面的脚本一次。它通过真实后端写入两个测试账号、一个小组、任务、已验收的成果及两版报告，不调用付费模型。勿在公开服务或正式数据上执行。
+
+```powershell
+node server/scripts/demo-seed.js http://127.0.0.1:8080
+```
+
+使用脚本输出的 `alicedemo` 或 `bobdemo` 账号及对应测试密码登录，打开「GroupPilot AI 功能演示」。已初始化过的数据库请直接登录，避免重复运行脚本。首次打开示例项目时，可按下表核对结果。
+
+| 点击路径 | 预期结果 |
+| --- | --- |
+| 看板 → 延期预警 | 「数据整理」已延期，「分析报告」受其阻塞。 |
+| 材料 → 成果报告（演示）.txt → 原文与版本 | 显示第 2 版报告及原文证据，可展开「文件与版本管理」查看历史版本。 |
+| 贡献结算 → AI 贡献分析与报告快照 | 4 项工作中有 2 项已确认，共 20 分。Alice 得 15 分，Bob 得 5 分。每笔分数均可核对计算过程。 |
+
+### 4. 可选的 AI、录音与测试
+
+- 在 `server/.env` 中设置 `DEEPSEEK_API_KEY`，按需设置 `AI_MODEL`，保存后重启服务。密钥仅保存在后端，不写入 APK 或 Git。启用后，用户确认发送材料才会调用模型，可能产生费用。
+- 录音转写还需要 FFmpeg。确保启动后端的终端能运行 `ffmpeg -version`，或在启动前把环境变量 `FFMPEG_PATH` 设为可执行文件的完整路径。
+- 从仓库根目录执行 `npm.cmd --prefix server test` 可运行独立测试。测试使用临时数据库与随机端口，AI 流程采用模拟响应，不需要付费密钥。缺少 FFmpeg 时音频分段测试会跳过。更多配置见[后端文档](server/README.md)。
 
 ### 可选的 DeepSeek 作业解读与分工
 
@@ -120,19 +179,16 @@ npm.cmd start
 
 ### 延期预警、版本对比与贡献报告
 
-1. 在「板 → 延期预测与风险预警」查看按依赖链推算的逾期风险、阻塞路径和可开始任务。确认发送后，AI 解释风险并提出调整草稿；提交为正式提案后仍需受影响成员逐一确认，AI 不直接改动计划。
+1. 在「看板 → 延期预警」查看按依赖链推算的逾期风险、阻塞路径和可开始任务。确认发送后，AI 解释风险并提出调整草稿。提交为正式提案后仍需受影响成员逐一确认，AI 不直接改动计划。
 2. 同一材料有多个版本时，「材料与证据 → 版本成果对比」可对照前后版本列出新增、已解决和仍缺失项，引文可回到对应版本与位置。
-3. 「结算 → AI 贡献分析与报告快照」提供规则复算和可选的 AI 贡献解读（只发送成员与任务代号及核算数字）。成员可生成不可变报告快照，查看完整性指纹并导出完整 JSON。
+3. 「贡献结算 → AI 贡献分析与报告快照」提供规则复算和可选的 AI 贡献解读（只发送成员与任务代号及核算数字）。成员可生成不可变报告快照，查看完整性指纹并导出完整 JSON。
 
-## Android 客户端
+## 从源码构建 Android 客户端（可选）
 
-保持后端运行，在仓库根目录另开 PowerShell。常规 Debug 包通过 `http://10.0.2.2:8080` 访问宿主机。模拟器和离线 Gradle 缓存的准备步骤见[客户端文档](docs/CLIENT.md)。
+使用预编译 APK 可跳过这一步。开发者请准备 JDK 25 和 Android SDK 37，配置好 `JAVA_HOME` 与 `ANDROID_HOME`，在仓库根目录另开 PowerShell。首次构建需要联网下载 Gradle 和项目依赖。模拟器和离线 Gradle 缓存的准备步骤见[客户端文档](docs/CLIENT.md)。
 
 ```powershell
-$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
-$env:TEMP = (New-Item -ItemType Directory -Force .adbtmp).FullName
-$env:TMP = $env:TEMP
-.\gradlew.bat --offline :app:assembleDebug
+.\gradlew.bat :app:assembleDebug
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 adb shell am start -n com.example.mycoursepractice/.MainActivity
 ```
@@ -142,7 +198,7 @@ adb shell am start -n com.example.mycoursepractice/.MainActivity
 3. 添加工作项，填写负责人、分数、分摊和验收标准。组员可记录进度，提交文件、链接或文字。
 4. 由提交人以外的成员验收。结算页展示服务端积分和占比，点成员可核对算式；「AI 贡献分析与报告快照」可生成不可变报告并导出完整 JSON。需要调整时提交提案，在收件箱查看并投票。
 
-跨设备使用页面刷新和站内通知。账号、项目、文件与积分保存在服务器上，重新打开应用后会恢复有效会话并读取数据。旧版 `dist/GroupPilot-1.0.apk` 仍是历史演示包。
+跨设备使用页面刷新和站内通知。账号、项目、文件与积分保存在服务器上，重新打开应用后会恢复有效会话并读取数据。课程验收请使用 [release 目录中的 APK](release/GroupPilot-1.0-debug.apk)。
 
 [页面与权限](docs/UI功能与层级.md) · [导航图](docs/ui-map/README.md) · [模拟器验收](docs/CLIENT.md#模拟器集成测试) · [服务端接口](server/README.md)
 
